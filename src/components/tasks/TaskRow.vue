@@ -7,13 +7,15 @@ const props = defineProps({
   compact: Boolean,
 });
 const emit = defineEmits(["toggle", "edit"]);
-const { projectById, toggleTask, openTask, today } = useStudyStore();
+const { projectById, toggleTask, openTask, today, notify } = useStudyStore();
 const project = computed(() => projectById(props.task.projectId));
 const priorities = { high: "高优先级", medium: "中优先级", low: "低优先级" };
-function toggle() {
+async function toggle() {
   // 状态写入 store 后再通知父组件，父组件可用这个事件做额外统计或提示。
-  toggleTask(props.task.id);
-  emit("toggle", props.task);
+  try {
+    await toggleTask(props.task.id);
+    emit("toggle", props.task);
+  } catch (error) { notify(error.message || "任务状态保存失败", "error"); }
 }
 function edit() {
   openTask(props.task);

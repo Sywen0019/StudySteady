@@ -1,0 +1,21 @@
+# 构建上下文裁剪：只保留运行期需要的东西。
+node_modules
+**/node_modules
+.git
+.gitignore
+.gitattributes
+.env
+.env.*
+!.env.example
+*.log
+artifacts
+android-app
+tests
+server/data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.vscode
+.idea
+.DS_Store
+Thumbs.db

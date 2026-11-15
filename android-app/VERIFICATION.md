@@ -123,3 +123,75 @@
 视觉升级完成后再处理：文件桥接、返回键细节、状态栏/安全区视觉、图标/启动页、正式包名与签名、发行 APK 和课程演示。本阶段没有实现这些内容，也没有自动切换迁移方案。
 
 当时环境可完成的部分已完成，Android 实测受环境阻碍；保留工程与锁文件，暂停进一步 App 适配。
+
+## 2026-11-14：App 关闭/前后台生命周期桥接（WP7）
+
+本节的结论全部来自源码复核与 Node 离屏模拟。没有真机、没有 HBuilderX 构建、没有 APK，**不能视为已在 Android 上验证通过**；本节不复述任何真机结果。
+
+### 改动范围
+
+- `android-app/src/pages/index/index.vue`：只在 `// #ifdef APP-PLUS` 块内新增生命周期桥接。既有状态栏避让（`updateWebviewBounds`、首次渲染前调用、`onShow`/`onResize` 绑定）和 `<template>` 的 `web-view` 保持不变；H5 构建剥离该块后仍只有 `websiteUrl`、`webviewStyles` 和模板，不引用 `plus`。
+- `android-app/src/App.vue`：**未改动**。壳层只有一个页面，页面级 `onShow`/`onHide` 已经覆盖前后台切换：uni-app app-plus 运行时在进入后台时同时触发 App 与当前页面的 `ON_HIDE`（`@dcloudio/uni-app-plus/dist/uni.runtime.esm.js` 的 `onAppEnterBackground`），在 App.vue 再订阅一次只会产生重复事件，没有收益。
+- 本节（`android-app/VERIFICATION.md`）。
+
+### 依赖的前端契约
+
+网页必须暴露 `window.__studysteadyLifecycle(kind)`，`kind` 取 `"show"`、`"hide"`、`"quit"`（BACKEND_WORKPLAN.md 5.8）。壳层只调用这个函数，不直接调 API、不读写网页存储。
+
+截至本轮检查（2026-11-14），仓库 `src/` 中还没有该函数（由并行的 `timer-pending` 任务实现）。在它落地前，注入脚本会在网页控制台输出 `[StudySteady] 网页未暴露 __studysteadyLifecycle`，并放弃投递，属预期行为。
+
+### 生命周期映射
+
+| 原生时机 | 调用 | 依据 |
+| --- | --- | --- |
+| 页面首次 `onShow`（首帧后）、从后台返回前台 | `show` | 页面级 `onShow`；WebView 未就绪时先排队，`onReady`/`onResize`/重试后补发 |
+| `onHide`（切到后台、锁屏、切到其他 App） | `hide` | 只停止心跳，不结束计时；后台不等于关闭 |
+| Android 硬件返回键二次确认后、`plus.runtime.quit()` 之前 | `quit` | 先投递 `quit`，等 250ms 再调用 `plus.runtime.quit()` |
+| `onUnload` | 无 | 只清理排队与重试定时器，不上报任何事件 |
+
+同一状态重复触发（例如重复 `show`）会被去重；`quit` 之后再来的 `show`/`hide` 一律忽略。
+
+### evalJS 的转义与排队策略
+
+- 目标 WebView：先取 `plus.webview.currentWebview().children()` 中 `getURL()` 为 http(s) 的子窗口（`<web-view>` 在 App 端承载远程网页的就是它），再退回 `plus.webview.all()` 中同样满足条件的窗口。壳层页面自身的 `__uniappview.html` 不是 http(s) 地址，因此不会被选中；**找不到就保持排队、不注入**。（若基座把远程页直接加载进页面窗口，该窗口的 URL 本身就是 http(s)，注入仍落在远程页上。）
+- 转义：`kind` 只来自固定枚举，仍用 `JSON.stringify` 生成字符串字面量嵌入注入脚本，引号、反斜杠、换行、`</script>` 之类内容都无法越出字符串边界；注入体是一个立即执行的函数表达式，不使用字符串拼接插值。
+- 壳层排队：WebView 未就绪时按顺序排队，`onReady`、`onResize`、每次新生命周期事件都会重试；失败后每 300ms 重试一次，最多 20 次（约 6 秒），超时丢弃并在控制台打印排队内容。排队中只保留最新前台状态（`hide` 紧跟 `show` 时只补发 `show`），`quit` 会清掉尚未送达的前台状态。
+- 网页侧排队：注入脚本先检查钩子是否已定义，未定义就把 `kind` 放进网页侧的队列 `window.__studysteadyShellState`，每 200ms 检查一次、最多 50 次（约 10 秒）；出现后按序补发，之后停止轮询。这样覆盖"WebView 已加载但网页脚本还没执行到定义处"的竞态；超时同样丢弃并在控制台留痕。
+- 异常安全：`evalJS`、`children()`、`getURL()`、钩子调用全部包在 try/catch 内，失败只 `console.warn`，不会向页面抛出未捕获异常。
+
+### 返回键行为变化
+
+此前 Android 返回键在首页会直接退出应用。现在第一次按下只提示"再按一次退出"并拦截默认退出，2 秒内再按一次才投递 `quit` 并退出；从 `navigateBack` 来源的返回不作拦截。这是为了在退出前留出上报机会，代价是多按一次。仍不能保证送达：`evalJS` 只把脚本排进 WebView 的 JS 队列，250ms 后进程被结束，脚本可能没执行完。
+
+### 无法覆盖的关闭场景（服务端只能按心跳超时进入待确认）
+
+- 系统杀进程（最近任务划掉、内存回收、厂商清理）、断电、飞行模式：进程内的任何回调都不会执行，壳层拿不到任何事件。
+- 用户从系统设置强制停止、应用崩溃、卸载。
+- 后台、锁屏、切换其他 App 与真正关闭在这套回调里**无法互相区分**：三者都表现为 `hide`，因此 `hide` 只停止心跳，不产生关闭上报。
+- 关闭时刻只能由明确到达的 `quit` 决定；最后心跳时间不能当作关闭时间，服务端按 FR-TIMER-18 的待确认处理。
+
+### 本次做过的静态检查（不是真机验证）
+
+临时脚本（位于系统临时目录，未提交）把 `index.vue` 的 `<script setup>` 抽出来，在 Node 里替换 `plus`/`uni`/`on*` 为同签名假实现后逐项断言，10 项全部通过：
+
+1. 剥离 `#ifdef APP-PLUS` 后语法有效、不出现 `plus`、不残留桥接代码。
+2. WebView 未就绪时 `show` 排队，子窗口出现后补发一次。
+3. 连续重复 `show` 去重。
+4. `hide` 与 `show` 按调用顺序投递。
+5. 未就绪时 `hide`+`show` 合并为 `show`，不补发过期 `hide`。
+6. 网页钩子延迟定义时按序补发并停止轮询。
+7. 钩子已存在时同步调用；用含引号、反斜杠、换行、`);` 的字符串测试转义，未越界。
+8. 钩子始终缺失时丢弃排队内容并在 `window.__studysteadyShellDropped` 留痕，只轮询一轮。
+9. 返回键第一次拦截且只提示，第二次投递 `quit`，250ms 后调用 `plus.runtime.quit()` 一次。
+10. `quit` 之后忽略后续 `show`/`hide`。
+
+另执行 `node --check` 检查抽取出的 `<script setup>` 内容（ESM 语法），通过。
+
+### 未验证项
+
+- 真机：没有设备、没有 HBuilderX 基座，未在 Android 上运行。
+- `plus.webview.currentWebview().children()` 是否真的返回承载远程网页的子 WebView（依赖 HBuilderX 运行时实现），以及 `plus.webview.all()` 兜底是否按预期命中；两条路径都未实测。
+- 杀进程、锁屏、断电、飞行模式、深链/URL scheme 唤起、分屏与横屏下的 `show`/`hide` 触发次数。
+- `show` 时网页侧的"恢复心跳并核对计时"与 `quit` 的 `reason:"app-close"` 是否按契约执行——取决于并行的网页侧实现，本轮未联调。
+- 未运行 `npm run build:app`、`npm run build:h5` 或任何构建，构建期条件编译结果只有源码层面的推理。
+

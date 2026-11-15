@@ -1,6 +1,8 @@
 <script setup>
 import { Play, Pause, RotateCcw, Coffee, Leaf } from "lucide-vue-next";
 import { useFocusTimer } from "../../composables/useFocusTimer.js";
+import { useStudyStore } from "../../stores/study.js";
+const { ui } = useStudyStore();
 const {
   duration,
   remaining,

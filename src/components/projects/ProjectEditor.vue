@@ -24,12 +24,17 @@ const colors = [
   "#457f8b",
 ];
 const nameInput = ref(null);
+const saving = ref(false);
 onMounted(() => nameInput.value?.focus());
-function submit() {
+async function submit() {
+  if (saving.value) return;
+  saving.value = true;
   try {
-    saveProject({ ...form, name: form.name.trim() });
+    await saveProject({ ...form, name: form.name.trim() });
   } catch (error) {
     notify(error.message, "error");
+  } finally {
+    saving.value = false;
   }
 }
 function remove() {
@@ -112,7 +117,7 @@ function remove() {
         <Trash2 :size="16" />删除项目</button
       ><button class="btn btn-secondary" @click="ui.projectModal = false">
         取消</button
-      ><button class="btn btn-primary" form="project-form" type="submit">
+      ><button class="btn btn-primary" form="project-form" type="submit" :disabled="saving">
         {{ ui.editingProject ? "保存修改" : "创建项目" }}
       </button></template
     ></BaseModal

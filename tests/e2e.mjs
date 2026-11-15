@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium, firefox, expect as baseExpect } from "@playwright/test";
+import { createDemoData } from "../src/data/demo.js";
 
 // The dev/preview server must already be running. Each run gets isolated browser
 // storage; it never opens or changes a user's existing browser profile.
@@ -12,6 +13,14 @@ const context = await browser.newContext({
   viewport: { width: 1440, height: 1000 },
   acceptDownloads: true,
 });
+// Exercise migration from an existing V1 installation in an isolated profile.
+const legacyDemo = createDemoData();
+await context.addInitScript((demo) => {
+  if (!sessionStorage.getItem("studysteady-e2e-seeded")) {
+    localStorage.setItem("studysteady:v1", JSON.stringify(demo));
+    sessionStorage.setItem("studysteady-e2e-seeded", "1");
+  }
+}, legacyDemo);
 const page = await context.newPage();
 const runtimeErrors = [];
 page.on("pageerror", (error) => runtimeErrors.push(error.message));
@@ -31,18 +40,25 @@ async function step(name, run) {
   }
 }
 async function navigate(path, title) {
-  await page.goto(`${baseURL}${path}`);
+  await page.goto(`${baseURL}${path}`, { waitUntil: "domcontentloaded" });
   await expect(
     page.getByRole("heading", { name: title, exact: true, level: 1 }),
   ).toBeVisible();
 }
 async function data() {
-  return page.evaluate(() =>
-    JSON.parse(localStorage.getItem("studysteady:v1")),
-  );
+  return page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open("studysteady-local");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const item = db.transaction("spaces", "readonly").objectStore("spaces").get("guest");
+      item.onsuccess = () => { const value = item.result?.data; db.close(); resolve(value); };
+      item.onerror = () => { db.close(); reject(item.error); };
+    };
+  }));
 }
 async function rawData() {
-  return page.evaluate(() => localStorage.getItem("studysteady:v1"));
+  return JSON.stringify(await data());
 }
 async function taskByTitle(title) {
   return (await data()).tasks.find((task) => task.title === title);
@@ -87,7 +103,7 @@ async function uploadJSON(contents, name = "StudySteady-test.json") {
 try {
   let referenceDate;
   await step(
-    "首次进入直接深链：展示 4 个项目、24 个演示任务并持久化",
+    "首次进入直接深链：迁移旧数据并持久化",
     async () => {
       await navigate("/projects", "项目与任务");
       const initial = await data();
@@ -368,7 +384,7 @@ try {
     await expect(page.getByLabel("单次专注时长")).toHaveValue("35");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   });
-  await step("导出 JSON 备份与确认导入恢复", async () => {
+  await step("导出 JSON 备份与确认追加导入", async () => {
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "导出备份", exact: true }).click();
     const download = await downloadPromise;
@@ -378,11 +394,12 @@ try {
     backup.settings.name = "备份恢复同学";
     await uploadJSON(JSON.stringify(backup));
     const confirmation = page.getByRole("dialog", {
-      name: "用备份恢复学习数据？",
+      name: "预览导入数据",
     });
     await expect(confirmation).toBeVisible();
+    await confirmation.getByLabel("同时导入备份中的偏好设置").check();
     await confirmation
-      .getByRole("button", { name: "确认导入", exact: true })
+      .getByRole("button", { name: "确认追加导入", exact: true })
       .click();
     await expect(page.getByLabel("怎么称呼你")).toHaveValue("备份恢复同学");
     assert.equal((await data()).settings.name, "备份恢复同学");
@@ -393,14 +410,10 @@ try {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     assert.equal(await rawData(), before);
     await uploadJSON(JSON.stringify({ version: 1, tasks: [] }));
-    await page
-      .getByRole("dialog", { name: "用备份恢复学习数据？" })
-      .getByRole("button", { name: "确认导入", exact: true })
-      .click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     assert.equal(await rawData(), before);
   });
-  await step("清空数据的确认保护、空态与恢复演示", async () => {
+  await step("清空数据的确认保护、空态与备份恢复", async () => {
     const before = await rawData();
     await page.getByRole("button", { name: "清空数据", exact: true }).click();
     await page
@@ -426,11 +439,13 @@ try {
       await expect(page.locator("main h1")).toBeVisible();
     }
     await navigate("/settings", "偏好设置");
-    await page.getByRole("button", { name: "恢复演示", exact: true }).click();
+    await uploadJSON(JSON.stringify(legacyDemo));
+    await page.getByRole("dialog", { name: "预览导入数据" }).getByLabel("同时导入备份中的偏好设置").check();
     await page
-      .getByRole("dialog", { name: "重新开始一份演示？" })
-      .getByRole("button", { name: "恢复演示数据", exact: true })
+      .getByRole("dialog", { name: "预览导入数据" })
+      .getByRole("button", { name: "确认追加导入", exact: true })
       .click();
+    await expect.poll(async () => (await data()).tasks.length).toBe(24);
     assert.equal((await data()).tasks.length, 24);
     assert.equal((await data()).projects.length, 4);
     assert.equal((await data()).settings.theme, "light");

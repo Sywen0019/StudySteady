@@ -4,22 +4,44 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
+    "dev": "concurrently -k -n api,web \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "node --watch server/index.js",
+    "dev:web": "vite --host 0.0.0.0",
+    "start": "node server/index.js",
+    "host:local": "node scripts/start-local-host.mjs",
+    "db:backup": "node scripts/copy-sqlite.mjs backup",
+    "db:restore": "node scripts/copy-sqlite.mjs restore",
+    "db:maintain": "node scripts/maintain.mjs",
+    "api:contract": "node scripts/generate-openapi.mjs",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test": "node --test tests/*.test.js",
     "test:e2e": "node tests/e2e.mjs",
+    "test:fullstack": "npm run build && node tests/fullstack.e2e.mjs",
+    "test:guest-import": "npm run build && node tests/guest-import.e2e.mjs",
+    "test:clear-retry": "npm run build && node tests/clear-retry.e2e.mjs",
+    "test:timer-handoff": "npm run build && node tests/timer-handoff.e2e.mjs",
+    "test:timer-conflict": "npm run build && node tests/timer-conflict.e2e.mjs",
+    "test:timer-new-round": "npm run build && node tests/timer-new-round-conflict.e2e.mjs",
+    "test:sync-retention": "npm run build && node tests/sync-retention.e2e.mjs",
+    "test:settings-recovery": "npm run build && node tests/settings-recovery.e2e.mjs",
+    "test:delete-conflict": "npm run build && node tests/delete-conflict.e2e.mjs",
+    "test:offline": "npm run build && node tests/offline.e2e.mjs",
     "audit": "node scripts/audit-components.mjs"
   },
   "dependencies": {
+    "better-sqlite3": "^13.1.1",
+    "express": "^5.3.0",
+    "lucide-vue-next": "^0.468.0",
+    "nodemailer": "^10.5.0",
     "vue": "^3.5.22",
-    "vue-router": "^4.6.3",
-    "lucide-vue-next": "^0.468.0"
+    "vue-router": "^4.6.3"
   },
   "devDependencies": {
+    "@playwright/test": "^1.56.1",
     "@vitejs/plugin-vue": "^6.0.1",
-    "vite": "^7.1.12",
-    "@playwright/test": "^1.56.1"
+    "concurrently": "^10.0.7",
+    "vite": "^7.1.12"
   },
   "engines": {
     "node": ">=22.12.0"

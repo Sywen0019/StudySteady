@@ -19,13 +19,18 @@ const form = reactive({
   ...ui.editingTask,
 });
 const titleInput = ref(null);
+const saving = ref(false);
 onMounted(() => titleInput.value?.focus());
-function submit() {
+async function submit() {
   if (!form.title.trim()) return titleInput.value?.focus();
+  if (saving.value) return;
+  saving.value = true;
   try {
-    saveTask({ ...form, title: form.title.trim() });
+    await saveTask({ ...form, title: form.title.trim() });
   } catch (error) {
     notify(error.message, "error");
+  } finally {
+    saving.value = false;
   }
 }
 function remove() {
@@ -119,7 +124,7 @@ function remove() {
         <Trash2 :size="16" />删除任务</button
       ><button class="btn btn-secondary" @click="ui.taskModal = false">
         取消</button
-      ><button class="btn btn-primary" form="task-form" type="submit">
+      ><button class="btn btn-primary" form="task-form" type="submit" :disabled="saving">
         {{ editing ? "保存修改" : "创建任务" }}
       </button></template
     >

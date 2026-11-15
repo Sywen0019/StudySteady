@@ -6,12 +6,17 @@ import TaskEditor from "./components/tasks/TaskEditor.vue";
 import ProjectEditor from "./components/projects/ProjectEditor.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import ToastMessage from "./components/ui/ToastMessage.vue";
+import AccountModal from "./components/layout/AccountModal.vue";
 import { useStudyStore } from "./stores/study";
 import { useFocusTimer } from "./composables/useFocusTimer.js";
+import { useAppLifecycle } from "./composables/useAppLifecycle.js";
 const { state, ui, notify } = useStudyStore();
 // 在根组件初始化共享计时器，即使当前不在总览页，也能恢复并完成上一次专注。
 useFocusTimer();
+// 只安装一次 window.__studysteadyLifecycle(kind)，供 Android 壳层转发 show/hide/quit。
+useAppLifecycle();
 const menuOpen = ref(false);
+const emailAction = ref(null);
 const media = window.matchMedia("(prefers-color-scheme: dark)");
 function applyTheme() {
   // 主题偏好可能是 system，根节点只接收最终的 light/dark，CSS 变量据此切换。
@@ -25,6 +30,12 @@ function applyTheme() {
 watch(() => state.settings.theme, applyTheme, { immediate: true });
 onMounted(() => {
   media.addEventListener("change", applyTheme);
+  const fragment = new URLSearchParams(window.location.hash.slice(1));
+  const bind = fragment.get("bind"), reset = fragment.get("reset");
+  if (bind || reset) {
+    emailAction.value = { action: bind ? "verify" : "reset", token: bind || reset };
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  }
   if (ui.storageError)
     notify("浏览器存储不可用或数据损坏，请到设置中导出备份。", "error");
 });
@@ -48,6 +59,6 @@ onUnmounted(() => media.removeEventListener("change", applyTheme));
     </div>
     <TaskEditor v-if="ui.taskModal" /><ProjectEditor
       v-if="ui.projectModal"
-    /><ConfirmDialog /><ToastMessage />
+    /><ConfirmDialog /><ToastMessage /><AccountModal v-if="emailAction" :initial-action="emailAction.action" :token="emailAction.token" @close="emailAction = null" />
   </div>
 </template>

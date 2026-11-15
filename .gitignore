@@ -9,3 +9,8 @@ playwright-report/
 artifacts/
 *.tar.gz
 .netlify/
+.wrangler/
+server/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

@@ -156,3 +156,39 @@ test("deleting the selected task keeps focus running as a free focus session", (
   assert.equal(f.records[0].taskId, "");
   timer.dispose();
 });
+
+test("a delayed account timer save cannot change a newly selected account", async () => {
+  const f = fixture();
+  let resolveSave;
+  f.store.ui.activeAccount = { id: "first" };
+  f.store.ui.accountRevision = 0;
+  f.store.ui.timerRevision = 0;
+  f.store.getLocalTimer = () => null;
+  f.store.saveTimerAction = () => new Promise((resolve) => { resolveSave = resolve; });
+  const timer = f.create();
+  timer.toggle();
+  f.store.ui.activeAccount = null;
+  f.store.ui.accountRevision += 1;
+  assert.equal(timer.running.value, false);
+  resolveSave();
+  await Promise.resolve();
+  assert.equal(timer.running.value, false);
+  timer.toggle();
+  assert.equal(timer.running.value, true);
+  timer.dispose();
+});
+
+test("ending guest focus saves actual elapsed seconds without counting pauses", () => {
+  const f = fixture();
+  const timer = f.create();
+  timer.toggle();
+  f.advance(20_000);
+  timer.toggle();
+  f.advance(60_000);
+  timer.confirmReset();
+  assert.equal(f.records.length, 1);
+  assert.equal(f.records[0].minutes, 20 / 60);
+  timer.confirmReset();
+  assert.equal(f.records.length, 1);
+  timer.dispose();
+});

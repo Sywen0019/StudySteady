@@ -1,6 +1,32 @@
 # StudySteady 验收记录
 
-## 2026-10-30：当前工作区复核
+## 2026-11-14：全栈后端复核
+
+本次复核由 lead 在并行工作包合并后统一执行，覆盖单元/接口测试、契约生成与核对、生产构建、组件可达性、网页 e2e 与 8 个全栈套件。
+
+- 环境：Windows；项目 Node.js v24.14.1、npm 11.11.0；Playwright 1.64.1（Chromium，headless）；SQLite 由 better-sqlite3 提供，浏览器流程使用隔离的临时数据库与浏览器配置。
+- 范围：单元/接口测试、契约生成与双向核对、生产构建、组件可达性、16 组网页 e2e、8 个全栈 e2e 套件。
+- 说明：本节数字是并行工作包（WP1/WP3/WP4/WP5）**合并后**由 lead 统一执行的结果，构建与浏览器套件不允许各包分别运行。合并内容：计时轮次冲突闭环、契约与覆盖缺口测试、维护作业与安全加固接入、验收矩阵。
+
+| 检查 | 本次结果 | 范围 |
+| --- | --- | --- |
+| `npm test` | **89 项通过** | 18 个 `tests/*.test.js`：账号/授权/冲突并发/删除冲突/版本链/导入去重/游标/契约/计时轮次/连接状态与重连核对/退出待处理/保留期/加固/邮件/备份/本地数据层 |
+| `npm run api:contract` | 44 个路径、54 个操作 | 与实现双向核对的机器可读契约；漂移即失败 |
+| `npm run build` | 成功 | Vite 生产构建到 `dist/` |
+| `npm run audit` | 5 个主页面；31 / 31 个网页 Vue 组件在入口依赖图中可达 | 组件可达性，不是依赖漏洞扫描 |
+| `node tests/e2e.mjs` | 16 组通过，零页面运行错误 | 开发或预览服务器 + 隔离 Chromium，覆盖主要业务、窄屏和弹窗键盘流程 |
+| 11 个全栈 e2e 套件 | 全部通过 | fullstack、guest-import、clear-retry、timer-handoff、timer-conflict、timer-new-round、sync-retention、settings-recovery、offline、timer-pending（约 86 秒）、delete-conflict（8 个场景） |
+
+未在本次复核中执行或无法由桌面浏览器替代的项目：
+
+1. Android 真机 HTTPS 离线冷启动、存储不足、重启恢复和资源更新（AC-18，需 WP8 真机记录）。
+2. App 关闭与失联待确认真机行为（AC-38/AC-42）：服务端心跳、`pending` 与重连核对已合并并有接口用例，Android 壳层桥接已实现但只做过离屏模拟，需要真机验证 `quit` 送达率与杀进程后的待确认行为。
+3. **真实旧版本升级**：仓库没有任何提交包含 `server/app.js`，修复前的实现只存在于当时的工作区，没有可复现的旧构建或旧浏览器配置样本；旧队列兼容只由“旧结构队列”场景覆盖（按修复前字段构造 IndexedDB 数据，非真实旧版产物）。另：旧计时轮次不随学习数据导入。
+4. Docker 构建（WP5 明确未在真实 Docker 中实测）、生产反向代理与 HTTPS 部署验证。安全头、`trust proxy` 与维护作业已接入 `server/app.js`，生产配置校验已接入 `server/index.js`。
+
+逐条验收状态与证据见 [后端验收矩阵](BACKEND_ACCEPTANCE_MATRIX.md)；当前进度与剩余工作包见 [全栈接入进度](IMPLEMENTATION_STATUS.md)。
+
+## 2026-10-30：历史复核（数字为当日快照，已过期）
 
 网页使用当前工作区源码；浏览器流程通过仅监听本机的 Vite 开发服务器和独立 Chromium 会话运行，不读取用户浏览器配置或数据。表中的 Android 构建命令在 `android-app/` 目录执行。
 

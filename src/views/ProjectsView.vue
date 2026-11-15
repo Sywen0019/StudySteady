@@ -20,7 +20,7 @@ import { useStudyStore } from "../stores/study";
 
 const route = useRoute();
 const router = useRouter();
-const { state, today, openTask, openProject, setTaskStatus } = useStudyStore();
+const { state, today, openTask, openProject, setTaskStatus, notify } = useStudyStore();
 const view = ref("list");
 const filters = ref({
   search: typeof route.query.search === "string" ? route.query.search : "",
@@ -114,8 +114,9 @@ function resetFilters() {
     priority: "all",
   };
 }
-function changeStatus({ id, status }) {
-  setTaskStatus(id, status);
+async function changeStatus({ id, status }) {
+  try { await setTaskStatus(id, status); }
+  catch (error) { notify(error.message || "任务状态保存失败", "error"); }
 }
 </script>
 

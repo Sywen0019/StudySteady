@@ -1,14 +1,18 @@
 # StudySteady
 
-StudySteady 是一个学习计划管理项目，可以按项目整理任务、安排截止日期、记录专注时长和查看学习统计。网页使用 Vue 3 开发，Android 端通过 uni-app 的 WebView 加载网页。学习数据保存在浏览器或 App 的 LocalStorage 中，无需注册账号。
+> 当前展示地址为 [studysteady.pages.dev](https://studysteady.pages.dev)。网页由 Cloudflare Pages 托管，Express 后端和 SQLite 数据库运行在本地电脑，通过 Cloudflare Tunnel 连接。展示前双击根目录的 `启动演示.cmd`，等待“演示已就绪”。
 
-仓库包含两个工程，分别安装依赖、运行和构建：
+StudySteady 是一个学习计划管理项目，可以按项目整理任务、安排截止日期、记录专注时长和查看学习统计。网页使用 Vue 3 开发，服务端使用 Express 和 SQLite，Android 端通过 uni-app 的 WebView 加载网页。游客在本机保存学习数据，账号空间支持联网同步及离线操作重连处理。各项功能的验证范围和待完成事项见 [全栈接入进度](IMPLEMENTATION_STATUS.md)。
+
+仓库包含一个根目录工程（网页 + 服务端，共用 `package.json`）和独立的 Android 工程，分别安装依赖、运行和构建：
 
 | 工程    | 目录             | 技术栈                                                  |
 | ------- | ---------------- | ------------------------------------------------------- |
-| 网页    | 仓库根目录       | Vue 3、Vue Router 4、Vite 7、Lucide，图表使用 SVG / CSS |
+| 网页    | 仓库根目录（`src/`） | Vue 3、Vue Router 4、Vite 7、Lucide，图表使用 SVG / CSS |
+| 服务端  | 仓库根目录（`server/`） | Express 5、SQLite（better-sqlite3）、nodemailer        |
 | Android | `android-app/` | uni-app Vue 3、Vite 5、原生 WebView                     |
 
+- [作业展示与开机启动](#作业展示与开机启动)
 - [网页运行](#网页运行)
 - [Android 运行](#android-运行)
 - [页面功能](#页面功能)
@@ -17,6 +21,59 @@ StudySteady 是一个学习计划管理项目，可以按项目整理任务、�
 - [测试与构建](#测试与构建)
 - [源码阅读与练习](#源码阅读与练习)
 - [相关文档](#相关文档)
+
+## 作业展示与开机启动
+
+在线入口为 [StudySteady](https://studysteady.pages.dev)。当前部署链路如下。
+
+```text
+浏览器 / Android WebView
+  → Cloudflare Pages
+      ├─ 页面与静态资源
+      └─ /api/v1/* → Pages 网关 → Cloudflare Tunnel
+                                   → 本机 Express（127.0.0.1:3001）
+                                       → 本机 SQLite 数据库
+```
+
+### 首次准备
+
+- 安装 Node.js 22.12.0 或更新版本，在仓库根目录执行 `npm ci`。
+- 安装 cloudflared。启动器支持 Windows 默认安装目录；使用其他目录时，可以通过 `CLOUDFLARED_PATH` 指定程序完整路径。
+- 使用有权发布 `studysteady` Pages 项目的 Cloudflare 账号。首次运行或登录过期时，在自动打开的浏览器中完成登录与授权。
+
+启动器当前绑定 Pages 项目 `studysteady` 和生产分支 `main`。配置位置为 [start-local-host.mjs](scripts/start-local-host.mjs)。
+
+### 每次开机后展示
+
+1. 连接网络，双击项目根目录的 [启动演示.cmd](启动演示.cmd)。
+2. 等待窗口显示“演示已就绪”。需要授权时，按浏览器提示操作。
+3. 打开 [StudySteady](https://studysteady.pages.dev)，登录账号并展示项目功能。手机和电脑都可以访问这个地址。
+4. 展示期间保持电脑开机联网、启动窗口运行，并关闭自动睡眠。
+
+也可以在项目目录的 PowerShell 中执行。
+
+```powershell
+npm.cmd run host:local
+```
+
+启动器会构建当前工作区的网页，启动或复用本机 3001 端口的后端，建立临时隧道，将新地址保存到 Pages 的 `BACKEND_ORIGIN`，然后发布到生产分支。临时隧道地址每次启动可能变化，启动器会自动处理，展示网址始终为 `https://studysteady.pages.dev`。每次启动都会发布当前工作区构建出的版本。
+
+按 `Ctrl+C` 停止启动器，会关闭由它创建的后端和隧道。此前手动启动并被复用的后端，继续由原来的终端管理。电脑关机或隧道停止后，账号与在线同步需要等服务重新启动才可使用。
+
+### 数据与启动问题
+
+| 项目 | 位置或处理方法 |
+| --- | --- |
+| 默认数据库 | `server/data/studysteady.sqlite`，电脑重启后继续使用；可通过 `STUDYSTEADY_DB_PATH` 覆盖 |
+| 浏览器本机数据 | IndexedDB，按游客与账号学习空间隔离 |
+| 后端日志 | `.wrangler/local-host/backend.log`，启动器创建后端时记录 |
+| 隧道日志 | `.wrangler/local-host/tunnel.log` |
+| 找不到 cloudflared | 检查安装目录，或设置 `CLOUDFLARED_PATH` 后重新启动 |
+| 提示启动器已经运行 | 使用原来的启动窗口，或在该窗口按 `Ctrl+C` 后重新启动 |
+| Cloudflare 登录过期 | 在自动打开的浏览器中重新登录并授权 |
+| 隧道或发布失败 | 查看窗口提示与日志，恢复网络后重新运行启动器 |
+
+当前演示使用本机开发模式。用户名和密码登录可用，邮件进入本机开发收件箱，真实 SMTP 邮件服务尚未配置。数据库备份与恢复命令见下文，手动发布及转发配置见 [本机后端联调](DEPLOYMENT.md#14-cloudflare-pages-前端与本机后端联调)。
 
 ## 网页运行
 
@@ -29,9 +86,18 @@ npm ci
 npm run dev
 ```
 
-打开终端给出的地址，默认是 `http://localhost:5173`。首次打开会生成 4 个项目、24 个任务和专注记录，日期按当天计算。可以直接编辑这些内容，也可以在设置页清空学习数据。
+打开 `http://localhost:5173`。该命令同时启动网页和本机 API，首次访问使用空白游客空间；顶栏提供账号和演示入口。API 默认监听 `127.0.0.1:3001`，开发邮件只进入本机收件箱 `http://127.0.0.1:3002`。
 
-端口被占用时，可用 `npm run dev -- --port 5174` 指定端口。
+服务参数见 [.env.example](.env.example)，示例需通过终端或服务管理器设置环境变量，不会自动加载。开发模式不需要外部邮件凭据。不要将开发收件箱暴露到网络。
+
+自行配置服务器的生产模式时，先运行 `npm run build`，再配置 `NODE_ENV=production`、`MAIL_MODE=smtp` 和 SMTP 参数并运行 `npm start`。当前代码的生产模式会校验 SMTP 配置。Express 可同源提供 API 与构建后的网页，通过 HTTPS 反向代理访问。部署、环境变量、单实例 SQLite、备份恢复、定时维护及 Docker 的操作与验证范围见 [部署与运维手册](DEPLOYMENT.md)。
+
+```sh
+npm run db:backup -- ./backup.sqlite
+npm run db:restore -- ./backup.sqlite ./restored.sqlite
+```
+
+备份使用 SQLite 在线备份接口，恢复到新的数据库文件。命令不会覆盖现有文件；切换到恢复后的文件前应停止服务并核对配置。
 
 ## Android 运行
 
@@ -116,9 +182,15 @@ src/
     settings/             主题选择器
     ui/                   弹窗、确认框、提示等公共组件
   assets/styles.css       主题变量、全局布局、响应式样式
+server/                   Express API、SQLite 和邮件服务
+src/stores/localDatabase.js  按学习空间保存数据与待同步操作
 public/                   静态文件和 SPA 路由回退配置
+  _worker.js              Pages 同源 API 网关，转发到 BACKEND_ORIGIN
+  _routes.json            Pages API 网关路由范围
 tests/                    单元测试、浏览器流程测试
-scripts/                  页面数量和组件依赖检查
+scripts/                  启动发布、契约生成、数据库维护和组件依赖检查
+  start-local-host.mjs    一键启动本机后端、隧道和 Pages 发布
+启动演示.cmd              Windows 演示启动入口
 android-app/
   src/main.js             uni-app 入口
   src/App.vue             应用生命周期
@@ -151,12 +223,12 @@ android-app/
 
 ```text
 TaskEditor 提交表单
-  → saveTask() 校验并更新 state
+  → saveTask() 校验并写入本地空间及待同步操作
   → 总览、项目、日历和统计随数据变化更新
-  → 深度 watch 将 state 写入 LocalStorage
+  → 登录空间在联网后提交并拉取变化
 ```
 
-任务和项目通过 `saveTask()`、`saveProject()` 等方法修改，设置页和主题组件直接更新 `state.settings`。删除项目会保留任务并解除项目关联；删除任务会保留已有专注记录并解除任务关联。
+任务、项目及设置通过 store 方法修改。删除项目会保留任务并解除项目关联；删除任务会保留已有专注记录并解除任务关联。
 
 日期使用本地日历的 `YYYY-MM-DD`，创建和完成时间使用 ISO 时间戳。“逾期”按截止日期和当前状态计算，“今日完成”按 `completedAt` 统计。日期工具集中在 [date.js](src/utils/date.js)。
 
@@ -168,14 +240,9 @@ TaskEditor 提交表单
 
 ### 本地保存与备份
 
-| LocalStorage 键          | 内容                             |
-| ------------------------ | -------------------------------- |
-| `studysteady:v1`       | 项目、任务、专注记录和设置       |
-| `studysteady-focus-v1` | 当前计时进度、截止时间和关联任务 |
+学习空间使用 IndexedDB 保存，游客、不同账号及演示身份分开存储。旧版 `studysteady:v1` 和 `studysteady-focus-v1` 在迁移成功后移除；迁移失败时保留原值，避免覆盖原始数据。设置页可导出当前空间备份；账号导入需要先预览并确认追加。
 
-数据按浏览器或 WebView 的存储空间、网站来源（协议、域名、端口）分别保存。浏览器与 Android App 各自保存数据，跨设备迁移可在设置页导出、导入 JSON 备份。导入时先检查 JSON 语法，确认替换后校验字段、编号和关联关系，通过后写入。
-
-本地数据读取失败时，页面会显示演示数据并提示。需要恢复原始内容时，应在继续操作前从开发者工具复制 `studysteady:v1` 的原值，再使用有效备份恢复；后续操作会触发保存。设置页导出的是当前页面中的数据。
+生产构建包含 Service Worker，首次联网加载并完成缓存后可离线重开；网页和 Android WebView 仍分别具有独立本地存储。Android HTTPS 离线冷启动尚需真机验证，不能以桌面浏览器结果替代。
 
 ## 测试与构建
 
@@ -183,15 +250,31 @@ TaskEditor 提交表单
 
 | 命令                 | 用途                             |
 | -------------------- | -------------------------------- |
-| `npm test`         | 运行数据层、日期和计时器单元测试 |
-| `npm run audit`    | 检查主页面数量和 Vue 组件依赖    |
+| `npm test`         | 运行本地数据层、服务端接口、邮件和计时等单元测试 |
+| `npm run audit`    | 检查主页面数量和 Vue 组件可达性  |
 | `npm run build`    | 构建网页到 `dist/`             |
 | `npm run preview`  | 本地预览网页构建结果             |
+| `npm run host:local` | 启动本机后端和隧道，自动更新 Pages 后端地址并发布网页 |
 | `npm run test:e2e` | 运行 Playwright 浏览器流程测试   |
+| `npm run test:fullstack` | 使用隔离数据库和两台模拟设备检查账号同步 |
+| `npm run test:guest-import` | 检查游客备份追加导入 |
+| `npm run test:clear-retry` | 检查清空结果丢失后的安全重试 |
+| `npm run test:timer-handoff` | 检查两设备计时接续与提前结束 |
+| `npm run test:timer-conflict` | 检查离线计时冲突候选与选择 |
+| `npm run test:timer-new-round` | 检查两台设备离线各开一轮后的候选、选择与落败轮结算 |
+| `npm run test:sync-retention` | 检查旧队列保留和过期游标恢复 |
+| `npm run test:settings-recovery` | 检查账号重置后旧队列的导出、作为新数据导入与放弃清理 |
+| `npm run test:delete-conflict` | 检查离线删除与另一台设备修改/删除的冲突选择 |
+| `npm run test:offline` | 构建并检查离线重开和编辑 |
+| `node tests/timer-pending.e2e.mjs` | 检查重连核对与待确认连接（约 90 秒） |
+| `npm run api:contract` | 重新生成 `server/openapi.json` 机器可读契约；改动接口后必须执行并提交结果，`tests/contract.test.js` 会检查实现与契约漂移 |
+| `npm run db:maintain` | 按保留期清理事件、过期操作结果、邮件令牌、过期演示实例等；支持 `-- --dry-run` 与 `-- --db <路径>` |
+
+`db:maintain` 可配合 cron 定时执行，详见 [DEPLOYMENT.md](DEPLOYMENT.md)。备份/恢复使用上文的 `npm run db:backup` / `db:restore`。
 
 浏览器测试首次使用前执行 `npx playwright install chromium`。在一个终端启动 `npm run dev`，再在另一个终端运行 `npm run test:e2e`。默认测试地址是 `http://127.0.0.1:5173`，可通过 `BASE_URL` 环境变量修改。
 
-网页部署时，将静态站点的构建命令设为 `npm run build`，发布目录设为 `dist/`，并配置 SPA 路由回退。仓库提供了 `netlify.toml` 和 `public/_redirects`。
+当前 Pages 部署通过 `_worker.js` 将同源 API 请求转发到本机 Express。`npm run preview` 用于预览静态构建，完整本地开发可运行 `npm run dev`。其他部署方式见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
 已有测试结果和复现条件见 [网页验收记录](VERIFICATION.md)，App / H5 构建及真机检查见 [Android 验证记录](android-app/VERIFICATION.md)。
 
@@ -214,6 +297,13 @@ TaskEditor 提交表单
 
 ## 相关文档
 
+- [Express 后端需求文档](BACKEND_REQUIREMENTS.md)：已确认需求、离线与多账号设计、API 草案、待定事项和验收场景
+- [后端收尾工作计划](BACKEND_WORKPLAN.md)：剩余工作包、文件所有权、并行规范与接口规格
+- [后端验收矩阵](BACKEND_ACCEPTANCE_MATRIX.md)：AC-01～AC-42 的逐条实现位置、自动证据、状态与缺口
+- [API 设计讨论稿](API_DESIGN.md)：公共约定、账号和演示范围、版本与重试、冲突处理及同步流程
+- [当前 API 契约](server/openapi.json)：由 `npm run api:contract` 从实现生成、并逐操作描述参数与 problem+json 响应的 OpenAPI 3.0 契约；接口变更后重跑生成器，`tests/contract.test.js` 会拦截未同步的改动
+- [全栈接入进度](IMPLEMENTATION_STATUS.md)：自动验证范围和已知未完成项
+- [部署与运维手册](DEPLOYMENT.md)：HTTPS 反向代理、环境变量、单实例 SQLite、备份恢复、定时维护与 Docker
 - [设计说明](DESIGN_NOTES.md)：页面设计与交互
 - [Vue 知识点索引](VUE_COVERAGE.md)：知识点与代码位置
 - [课堂讲解与答辩准备](课堂讲解与答辩准备.md)：讲稿、演示步骤和问答

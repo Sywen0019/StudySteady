@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Search, Menu, ChevronRight } from "lucide-vue-next";
 import { useStudyStore } from "../../stores/study";
+import AccountModal from "./AccountModal.vue";
 defineProps({ menuOpen: Boolean });
 defineEmits(["menu"]);
 const route = useRoute(),
@@ -10,6 +11,7 @@ const route = useRoute(),
 const { state } = useStudyStore();
 const search = ref("");
 const initials = computed(() => state.settings.name?.slice(0, 1) || "学");
+const accountOpen = ref(false);
 function submit() {
   // 全局搜索不维护独立结果页，而是带上查询参数跳转，由项目页的筛选逻辑统一展示。
   if (search.value.trim()) {
@@ -43,16 +45,18 @@ function submit() {
           placeholder="搜索你的任务…"
         /><kbd>↵</kbd>
       </form>
-      <span class="topbar-divider" /><RouterLink
-        to="/settings"
+      <span class="topbar-divider" /><button
+        type="button"
         class="profile-link"
-        aria-label="个人设置"
+        aria-label="账号与学习空间"
+        @click="accountOpen = true"
         ><span class="avatar">{{ initials }}</span
         ><span class="profile-text"
           >{{ state.settings.name }}<small>保持热爱，步履不停</small></span
-        ></RouterLink
+        ></button
       >
     </div>
+    <AccountModal v-if="accountOpen" @close="accountOpen = false" />
   </header>
 </template>
 
@@ -120,6 +124,9 @@ function submit() {
 .profile-link {
   gap: 10px;
   border-radius: 13px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
 }
 .avatar {
   width: 37px;
