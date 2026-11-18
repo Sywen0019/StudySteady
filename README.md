@@ -1,8 +1,8 @@
 # StudySteady
 
-> 当前展示地址为 [studysteady.pages.dev](https://studysteady.pages.dev)。网页由 Cloudflare Pages 托管，Express 后端和 SQLite 数据库运行在本地电脑，通过 Cloudflare Tunnel 连接。展示前双击根目录的 `启动演示.cmd`，等待“演示已就绪”。
+> 网页由 Cloudflare Pages 托管，Express 后端和 SQLite 数据库运行在本地电脑，通过 Cloudflare Tunnel 连接。在线入口为 [studysteady.pages.dev](https://studysteady.pages.dev)。
 
-StudySteady 是一个学习计划管理项目，可以按项目整理任务、安排截止日期、记录专注时长和查看学习统计。网页使用 Vue 3 开发，服务端使用 Express 和 SQLite，Android 端通过 uni-app 的 WebView 加载网页。游客在本机保存学习数据，账号空间支持联网同步及离线操作重连处理。各项功能的验证范围和待完成事项见 [全栈接入进度](IMPLEMENTATION_STATUS.md)。
+StudySteady 是一个学习计划管理项目，可以按项目整理任务、安排截止日期、记录专注时长和查看学习统计。网页使用 Vue 3 开发，服务端使用 Express 和 SQLite，Android 端通过 uni-app 的 WebView 加载网页。游客在本机保存学习数据，账号空间支持联网同步及离线操作重连处理。
 
 仓库包含一个根目录工程（网页 + 服务端，共用 `package.json`）和独立的 Android 工程，分别安装依赖、运行和构建：
 
@@ -12,17 +12,16 @@ StudySteady 是一个学习计划管理项目，可以按项目整理任务、�
 | 服务端  | 仓库根目录（`server/`） | Express 5、SQLite（better-sqlite3）、nodemailer        |
 | Android | `android-app/` | uni-app Vue 3、Vite 5、原生 WebView                     |
 
-- [作业展示与开机启动](#作业展示与开机启动)
+- [本机托管与在线访问](#本机托管与在线访问)
 - [网页运行](#网页运行)
 - [Android 运行](#android-运行)
 - [页面功能](#页面功能)
 - [代码结构](#代码结构)
 - [数据与计时](#数据与计时)
 - [测试与构建](#测试与构建)
-- [源码阅读与练习](#源码阅读与练习)
 - [相关文档](#相关文档)
 
-## 作业展示与开机启动
+## 本机托管与在线访问
 
 在线入口为 [StudySteady](https://studysteady.pages.dev)。当前部署链路如下。
 
@@ -43,12 +42,12 @@ StudySteady 是一个学习计划管理项目，可以按项目整理任务、�
 
 启动器当前绑定 Pages 项目 `studysteady` 和生产分支 `main`。配置位置为 [start-local-host.mjs](scripts/start-local-host.mjs)。
 
-### 每次开机后展示
+### 启动本机托管
 
 1. 连接网络，双击项目根目录的 [启动演示.cmd](启动演示.cmd)。
 2. 等待窗口显示“演示已就绪”。需要授权时，按浏览器提示操作。
-3. 打开 [StudySteady](https://studysteady.pages.dev)，登录账号并展示项目功能。手机和电脑都可以访问这个地址。
-4. 展示期间保持电脑开机联网、启动窗口运行，并关闭自动睡眠。
+3. 手机和电脑都可以通过 [StudySteady](https://studysteady.pages.dev) 访问网页并登录账号。
+4. 托管期间保持电脑开机联网、启动窗口运行，并关闭自动睡眠。
 
 也可以在项目目录的 PowerShell 中执行。
 
@@ -145,7 +144,7 @@ DCloud 编译包统一固定为 `3.0.0-5020620260917001`，完整依赖版本见
 
 壳层使用白色背景和深色状态栏文字。状态栏颜色随网页主题切换、原生文件桥接、返回键定制和离线缓存尚未实现。
 
-2026-10-30 已在一台 Redmi 手机的标准基座上检查状态栏、滚动、输入、软键盘和前后台切换。独立 APK、多设备、完整任务操作、结束进程后的数据恢复和文件导入导出待验证。设备信息和操作记录见 [Android 验证记录](android-app/VERIFICATION.md)。
+2026-10-30 已在一台 Redmi 手机的标准基座上检查状态栏、滚动、输入、软键盘和前后台切换。独立 APK、多设备、完整任务操作、结束进程后的数据恢复和文件导入导出待验证。
 
 ## 页面功能
 
@@ -199,7 +198,6 @@ android-app/
   src/pages.json          启动页配置
   src/manifest.json       应用信息、AppID、Android 联网权限
   vite.config.js          uni-app 编译配置
-  VERIFICATION.md         Android 验证记录
 ```
 
 两个工程各有 `package.json` 和锁文件。依赖与构建输出分别放在各自目录的 `node_modules/` 和 `dist/` 中。
@@ -276,37 +274,8 @@ TaskEditor 提交表单
 
 当前 Pages 部署通过 `_worker.js` 将同源 API 请求转发到本机 Express。`npm run preview` 用于预览静态构建，完整本地开发可运行 `npm run dev`。其他部署方式见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
-已有测试结果和复现条件见 [网页验收记录](VERIFICATION.md)，App / H5 构建及真机检查见 [Android 验证记录](android-app/VERIFICATION.md)。
-
-## 源码阅读与练习
-
-阅读网页源码可以从 `src/main.js`、`src/router/index.js` 和 `src/App.vue` 开始，再看 `src/stores/study.js`。随后选择一个操作，结合表单组件、store 方法和对应页面追踪数据变化。
-
-| 内容                     | 代码入口                                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| 表单、校验、组件通信     | [TaskEditor.vue](src/components/tasks/TaskEditor.vue)、[TaskFilters.vue](src/components/tasks/TaskFilters.vue) |
-| 计算属性、筛选、URL 参数 | [ProjectsView.vue](src/views/ProjectsView.vue)、[AnalyticsView.vue](src/views/AnalyticsView.vue)               |
-| 生命周期、焦点、键盘操作 | [BaseModal.vue](src/components/ui/BaseModal.vue)                                                              |
-| 组合式函数、计时恢复     | [useFocusTimer.js](src/composables/useFocusTimer.js)                                                          |
-| 主题、响应式布局         | [styles.css](src/assets/styles.css)、[ThemePicker.vue](src/components/settings/ThemePicker.vue)                |
-| uni-app 页面与条件编译   | [pages.json](android-app/src/pages.json)、[index.vue](android-app/src/pages/index/index.vue)                   |
-
-项目筛选与 URL 的 `project` 参数双向同步。`search`、`status` 从 URL 读取，页面内修改这两项时只更新本地筛选；顶栏搜索会跳转到带 `search` 参数的项目页。
-
-练习可以从调整主题变量开始，再尝试为任务增加标签字段，或新增 `/review` 每周复盘页。修改数据字段时，同时检查保存、导入校验、表单和展示组件；完成后检查刷新恢复和其他页面的统计。
-
 ## 相关文档
 
-- [Express 后端需求文档](BACKEND_REQUIREMENTS.md)：已确认需求、离线与多账号设计、API 草案、待定事项和验收场景
-- [后端收尾工作计划](BACKEND_WORKPLAN.md)：剩余工作包、文件所有权、并行规范与接口规格
-- [后端验收矩阵](BACKEND_ACCEPTANCE_MATRIX.md)：AC-01～AC-42 的逐条实现位置、自动证据、状态与缺口
-- [API 设计讨论稿](API_DESIGN.md)：公共约定、账号和演示范围、版本与重试、冲突处理及同步流程
-- [当前 API 契约](server/openapi.json)：由 `npm run api:contract` 从实现生成、并逐操作描述参数与 problem+json 响应的 OpenAPI 3.0 契约；接口变更后重跑生成器，`tests/contract.test.js` 会拦截未同步的改动
-- [全栈接入进度](IMPLEMENTATION_STATUS.md)：自动验证范围和已知未完成项
-- [部署与运维手册](DEPLOYMENT.md)：HTTPS 反向代理、环境变量、单实例 SQLite、备份恢复、定时维护与 Docker
-- [设计说明](DESIGN_NOTES.md)：页面设计与交互
-- [Vue 知识点索引](VUE_COVERAGE.md)：知识点与代码位置
-- [课堂讲解与答辩准备](课堂讲解与答辩准备.md)：讲稿、演示步骤和问答
-- [路由与功能组件重点讲解](路由与功能组件重点讲解.md)：路由、组件通信和任务操作
-- [网页验收记录](VERIFICATION.md)、[Android 验证记录](android-app/VERIFICATION.md)：各次检查结果
-- uni-app 官方文档：[Vue 3 CLI 工程](https://uniapp.dcloud.net.cn/quickstart-cli.html)、[web-view 组件](https://uniapp.dcloud.net.cn/component/web-view.html)、[App 真机运行](https://uniapp.dcloud.net.cn/tutorial/run/run-app.html)
+- API 参数和 `application/problem+json` 响应见 [OpenAPI 契约](server/openapi.json)。
+- HTTPS 反向代理、环境变量、SQLite 备份恢复、定时维护与 Docker 见 [部署与运维手册](DEPLOYMENT.md)。
+- uni-app 官方文档包括 [Vue 3 CLI 工程](https://uniapp.dcloud.net.cn/quickstart-cli.html)、[web-view 组件](https://uniapp.dcloud.net.cn/component/web-view.html) 和 [App 真机运行](https://uniapp.dcloud.net.cn/tutorial/run/run-app.html)。
