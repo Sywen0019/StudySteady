@@ -1,0 +1,13 @@
+[project]
+name = "studysteady"
+version = "1.0.0"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "python-dotenv>=1,<2",
+  "tzdata>=2025.2",
+  "uvicorn>=0.34,<1",
+]
+
+[dependency-groups]
+dev = ["httpx>=0.28,<1", "pytest>=8,<10", "watchfiles>=1,<2"]

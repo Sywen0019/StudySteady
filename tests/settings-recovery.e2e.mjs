@@ -1,18 +1,13 @@
 import { chromium } from "@playwright/test";
-import express from "express";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
 // 重置后旧队列的三条路径：导出、作为新数据导入、放弃并清理。
 // 只写不跑：由 lead 统一构建 dist/ 后执行（依赖真实前端构建产物）。
-const backend = createApp({ dbPath: ":memory:", mailer: { async sendMail() {} } });
-backend.app.use(express.static(resolve("dist")));
-backend.app.use((req, res) => res.sendFile(resolve("dist/index.html")));
-const server = await listenForHttp(backend.app);
-const origin = `http://127.0.0.1:${server.address().port}`;
+const backend = await startBackend();
+const origin = backend.origin;
 const browser = await chromium.launch({ headless: true });
 const first = await browser.newContext({ acceptDownloads: true });
 const second = await browser.newContext({ acceptDownloads: true });
@@ -140,6 +135,5 @@ try {
   await first.close();
   await second.close();
   await browser.close();
-  await new Promise((resolve) => server.close(resolve));
-  backend.close();
+  await backend.close();
 }

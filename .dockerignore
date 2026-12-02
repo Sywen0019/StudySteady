@@ -1,6 +1,10 @@
 # 构建上下文裁剪：只保留运行期需要的东西。
 node_modules
 **/node_modules
+.venv
+**/__pycache__
+.pytest_cache
+dist
 .git
 .gitignore
 .gitattributes

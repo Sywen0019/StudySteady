@@ -1,16 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
-import express from "express";
-import { resolve } from "node:path";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
-const backend = createApp({ dbPath: ":memory:", mailer: { async sendMail() {} } });
-backend.app.use(express.static(resolve("dist")));
-backend.app.use((req, res) => res.sendFile(resolve("dist/index.html")));
-const server = await listenForHttp(backend.app);
-const origin = `http://127.0.0.1:${server.address().port}`;
+const backend = await startBackend();
+const origin = backend.origin;
 const browser = await chromium.launch({ headless: true });
 
 async function register(page, name) {
@@ -132,6 +126,5 @@ try {
   console.log("PASS 重置旧队列与过期操作响应保留本机修改并停止重放");
 } finally {
   await browser.close();
-  await new Promise((done) => server.close(done));
-  backend.close();
+  await backend.close();
 }

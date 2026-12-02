@@ -69,6 +69,9 @@ function remove() {
           maxlength="2000"
         />
       </label>
+      <p v-if="form.source?.url" class="field">
+        关联资料：<a :href="form.source.url" target="_blank" rel="noopener noreferrer">打开原文</a>
+      </p>
       <div class="form-grid">
         <label class="field"
           >所属项目<select v-model="form.projectId" class="input">

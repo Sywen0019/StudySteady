@@ -17,7 +17,7 @@ import {
 import PageHeader from "../components/ui/PageHeader.vue";
 import ThemePicker from "../components/settings/ThemePicker.vue";
 import BaseModal from "../components/ui/BaseModal.vue";
-import { useStudyStore, validateData } from "../stores/study.js";
+import { useStudyStore, validateData, mergeBriefData } from "../stores/study.js";
 import { readControl, writeControl } from "../stores/localDatabase.js";
 import { dateKey } from "../utils/date.js";
 
@@ -191,7 +191,9 @@ function mergeGuestImport(preview) {
       mapping[entity][item.id] = id;
     }
   }
-  if (importSettings.value) result.settings = preview.backup.settings;
+  const mergedBrief = mergeBriefData(result.settings.brief, preview.backup.settings.brief, mapping.projects);
+  if (importSettings.value) result.settings = { ...preview.backup.settings };
+  if (mergedBrief) result.settings.brief = mergedBrief;
   return validateData(result);
 }
 async function importGuest() {

@@ -1,17 +1,11 @@
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
-import express from "express";
-import { resolve } from "node:path";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
 // 删除冲突的浏览器级验证：离线删除 → 另一台设备修改 / 删除 → 重连后用真实界面选择。
 // 断言以服务端 API 与本机 IndexedDB 为准，界面只补充“用户能否完成选择”。
-const backend = createApp({ dbPath: ":memory:", mailer: { async sendMail() {} } });
-backend.app.use(express.static(resolve("dist")));
-backend.app.use((req, res) => res.sendFile(resolve("dist/index.html")));
-const server = await listenForHttp(backend.app);
-const origin = "http://127.0.0.1:" + server.address().port;
+const backend = await startBackend();
+const origin = backend.origin;
 const browser = await chromium.launch({ headless: true });
 const PASSWORD = "secure-password-123";
 
@@ -544,6 +538,5 @@ try {
   console.log("PASS delete-conflict.e2e.mjs：" + results.join("；"));
 } finally {
   await browser.close();
-  await new Promise((done) => server.close(done));
-  backend.close();
+  await backend.close();
 }

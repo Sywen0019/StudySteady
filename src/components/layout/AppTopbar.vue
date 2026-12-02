@@ -8,10 +8,9 @@ defineProps({ menuOpen: Boolean });
 defineEmits(["menu"]);
 const route = useRoute(),
   router = useRouter();
-const { state } = useStudyStore();
+const { state, ui } = useStudyStore();
 const search = ref("");
 const initials = computed(() => state.settings.name?.slice(0, 1) || "学");
-const accountOpen = ref(false);
 function submit() {
   // 全局搜索不维护独立结果页，而是带上查询参数跳转，由项目页的筛选逻辑统一展示。
   if (search.value.trim()) {
@@ -49,14 +48,14 @@ function submit() {
         type="button"
         class="profile-link"
         aria-label="账号与学习空间"
-        @click="accountOpen = true"
+        @click="ui.accountPrompt = 'accounts'"
         ><span class="avatar">{{ initials }}</span
         ><span class="profile-text"
           >{{ state.settings.name }}<small>保持热爱，步履不停</small></span
         ></button
       >
     </div>
-    <AccountModal v-if="accountOpen" @close="accountOpen = false" />
+    <AccountModal v-if="ui.accountPrompt" :initial-action="ui.accountPrompt" @close="ui.accountPrompt = ''" />
   </header>
 </template>
 

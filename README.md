@@ -1,15 +1,15 @@
 # StudySteady
 
-> 网页由 Cloudflare Pages 托管，Express 后端和 SQLite 数据库运行在本地电脑，通过 Cloudflare Tunnel 连接。在线入口为 [studysteady.pages.dev](https://studysteady.pages.dev)。
+> 项目支持本地完整运行，也支持通过 Cloudflare Tunnel 将 FastAPI 后端接入 Cloudflare Pages。
 
-StudySteady 是一个学习计划管理项目，可以按项目整理任务、安排截止日期、记录专注时长和查看学习统计。网页使用 Vue 3 开发，服务端使用 Express 和 SQLite，Android 端通过 uni-app 的 WebView 加载网页。游客在本机保存学习数据，账号空间支持联网同步及离线操作重连处理。
+StudySteady 是一个学习计划管理项目，可以按项目整理任务、安排截止日期、记录专注时长和查看学习统计。网页使用 Vue 3 开发，服务端使用 FastAPI 和 SQLite，Android 端通过 uni-app 的 WebView 加载网页。游客在本机保存学习数据，账号空间支持联网同步及离线操作重连处理。
 
-仓库包含一个根目录工程（网页 + 服务端，共用 `package.json`）和独立的 Android 工程，分别安装依赖、运行和构建：
+仓库包含一个根目录工程（网页和 FastAPI 服务端）和独立的 Android 工程，分别安装依赖、运行和构建：
 
 | 工程    | 目录             | 技术栈                                                  |
 | ------- | ---------------- | ------------------------------------------------------- |
 | 网页    | 仓库根目录（`src/`） | Vue 3、Vue Router 4、Vite 7、Lucide，图表使用 SVG / CSS |
-| 服务端  | 仓库根目录（`server/`） | Express 5、SQLite（better-sqlite3）、nodemailer        |
+| 服务端  | 仓库根目录（`server/`） | Python 3.12、FastAPI、Uvicorn、SQLite        |
 | Android | `android-app/` | uni-app Vue 3、Vite 5、原生 WebView                     |
 
 - [本机托管与在线访问](#本机托管与在线访问)
@@ -23,20 +23,20 @@ StudySteady 是一个学习计划管理项目，可以按项目整理任务、�
 
 ## 本机托管与在线访问
 
-在线入口为 [StudySteady](https://studysteady.pages.dev)。当前部署链路如下。
+在线入口为 [StudySteady](https://studysteady.pages.dev)。本机托管的部署链路如下。
 
 ```text
 浏览器 / Android WebView
   → Cloudflare Pages
       ├─ 页面与静态资源
       └─ /api/v1/* → Pages 网关 → Cloudflare Tunnel
-                                   → 本机 Express（127.0.0.1:3001）
+                                   → 本机 FastAPI（127.0.0.1:3001）
                                        → 本机 SQLite 数据库
 ```
 
 ### 首次准备
 
-- 安装 Node.js 22.12.0 或更新版本，在仓库根目录执行 `npm ci`。
+- 安装 Node.js 22.12.0 或更新版本、Python 3.12 和 uv，在仓库根目录执行 `npm ci` 与 `uv sync --locked`。
 - 安装 cloudflared。启动器支持 Windows 默认安装目录；使用其他目录时，可以通过 `CLOUDFLARED_PATH` 指定程序完整路径。
 - 使用有权发布 `studysteady` Pages 项目的 Cloudflare 账号。首次运行或登录过期时，在自动打开的浏览器中完成登录与授权。
 
@@ -72,24 +72,27 @@ npm.cmd run host:local
 | Cloudflare 登录过期 | 在自动打开的浏览器中重新登录并授权 |
 | 隧道或发布失败 | 查看窗口提示与日志，恢复网络后重新运行启动器 |
 
-当前演示使用本机开发模式。用户名和密码登录可用，邮件进入本机开发收件箱，真实 SMTP 邮件服务尚未配置。数据库备份与恢复命令见下文，手动发布及转发配置见 [本机后端联调](DEPLOYMENT.md#14-cloudflare-pages-前端与本机后端联调)。
+当前演示使用本机开发模式。用户名和密码登录可用，邮件进入本机开发收件箱，真实 SMTP 邮件服务尚未配置。数据库备份与恢复命令见下文。
 
 ## 网页运行
 
-环境要求：Node.js 22.12.0 或更新版本，`.nvmrc` 中指定了 22.12.0。
+本地开发需要 Node.js 22.12.0 或更新版本、Python 3.12 和 uv。
 
 在仓库根目录执行：
 
 ```sh
 npm ci
+uv sync --locked
 npm run dev
 ```
 
-打开 `http://localhost:5173`。该命令同时启动网页和本机 API，首次访问使用空白游客空间；顶栏提供账号和演示入口。API 默认监听 `127.0.0.1:3001`，开发邮件只进入本机收件箱 `http://127.0.0.1:3002`。
+打开 `http://localhost:5173`。该命令同时启动网页和本机 API，首次访问使用空白游客空间；顶栏提供账号和演示入口。API 默认监听 `127.0.0.1:3001`，Swagger UI 位于 [http://127.0.0.1:3001/docs](http://127.0.0.1:3001/docs)，OpenAPI 契约位于 `/openapi.json`。开发邮件进入本机收件箱 `http://127.0.0.1:3002`。
 
-服务参数见 [.env.example](.env.example)，示例需通过终端或服务管理器设置环境变量，不会自动加载。开发模式不需要外部邮件凭据。不要将开发收件箱暴露到网络。
+服务参数见 [.env.example](.env.example)。复制为 `.env` 后，服务端在启动和执行 `brief-refresh` 时读取。进程环境变量优先。开发模式不需要外部邮件凭据。不要将开发收件箱暴露到网络。
 
-自行配置服务器的生产模式时，先运行 `npm run build`，再配置 `NODE_ENV=production`、`MAIL_MODE=smtp` 和 SMTP 参数并运行 `npm start`。当前代码的生产模式会校验 SMTP 配置。Express 可同源提供 API 与构建后的网页，通过 HTTPS 反向代理访问。部署、环境变量、单实例 SQLite、备份恢复、定时维护及 Docker 的操作与验证范围见 [部署与运维手册](DEPLOYMENT.md)。
+切换已有 Express 数据库时，先备份数据库并停止旧进程，再用同一个 `STUDYSTEADY_DB_PATH` 启动 FastAPI。已有账号和学习数据继续从该文件读取。
+
+自行配置服务器的生产模式时，先运行 `npm run build`，再配置 `NODE_ENV=production`、`MAIL_MODE=smtp` 和 SMTP 参数并运行 `npm start`。当前代码的生产模式会校验 SMTP 配置。FastAPI 可同源提供 API 与构建后的网页，通过 HTTPS 反向代理访问。生产环境应使用持久化的单实例 SQLite 文件，并通过 HTTPS 反向代理访问。环境变量参见 `.env.example`。
 
 ```sh
 npm run db:backup -- ./backup.sqlite
@@ -150,13 +153,20 @@ DCloud 编译包统一固定为 `3.0.0-5020620260917001`，完整依赖版本见
 
 | 路径           | 页面       | 功能                                                         |
 | -------------- | ---------- | ------------------------------------------------------------ |
-| `/`          | 学习总览   | 今日清单、周日期切换、项目进度、近期安排、逾期任务、专注计时 |
+| `/briefs`    | 学习简报   | 按偏好浏览资料、收藏、提问并加入学习计划 |
+| `/`          | 学习总览   | 学习助手、今日清单、周日期切换、项目进度、近期安排、逾期任务、专注计时 |
 | `/projects`  | 项目与任务 | 项目和任务增删改查、搜索筛选、排序、列表与看板切换           |
 | `/calendar`  | 学习日历   | 月份切换、按天查看和新建任务、修改截止日期                   |
 | `/analytics` | 学习统计   | 7 / 30 天统计、专注柱图、完成率、活动热图、项目进度          |
 | `/settings`  | 偏好设置   | 昵称、学习目标、专注时长、主题、JSON 备份恢复、清空数据      |
 
 其他地址显示 404 页面。窄屏下从顶栏菜单打开导航；看板支持拖动任务卡，也可以通过状态选择器修改任务。弹窗支持 `Tab` / `Shift+Tab` 切换焦点、`Esc` 关闭。
+
+正式账号登录后，可从首页「学习助手」提问，也可从简报资料卡围绕原文提问。学习助手可直接查询已同步的待办与专注记录。需要模型给任务建议时，先选择任务并确认发送内容。首页对话保留最近 50 轮并随账号同步，可从首页清空。
+
+在仓库根目录的 `.env` 中填写 `DEEPSEEK_API_KEY`，然后启动或重启 `npm run dev`。这个 Key 同时启用 `deepseek-flash` 和资料卡的独立网页搜索，无需填写模型名或接口地址。空目录会在后台采集首批官方资料。首次验证可以在首页登录提问，再到「学习简报 → 简报偏好」添加 `python`，等待资料卡出现后提问。联网补证需要勾选并确认公开检索词。密钥只填服务端 `.env`。
+
+若要保留其他 OpenAI 兼容模型，完整设置 `STUDYSTEADY_LLM_BASE_URL`、`STUDYSTEADY_LLM_MODEL` 和 `STUDYSTEADY_LLM_API_KEY`。资料卡网页搜索仍用 `DEEPSEEK_API_KEY`。浏览器回归可在构建后执行 `node tests/dashboard-assistant.e2e.mjs`，由测试启动隔离服务和模型替身。
 
 ## 代码结构
 
@@ -165,7 +175,7 @@ src/
   main.js                 网页入口
   App.vue                 页面布局、主题、全局弹窗、计时器初始化
   router/index.js         网页路由，按需加载页面
-  views/                  五个主页面和 404 页面
+  views/                  六个主页面和 404 页面
   stores/study.js         业务状态、数据操作、持久化、导入校验
   composables/
     useFocusTimer.js      共享专注计时器
@@ -181,7 +191,7 @@ src/
     settings/             主题选择器
     ui/                   弹窗、确认框、提示等公共组件
   assets/styles.css       主题变量、全局布局、响应式样式
-server/                   Express API、SQLite 和邮件服务
+server/                   FastAPI API、SQLite 和邮件服务
 src/stores/localDatabase.js  按学习空间保存数据与待同步操作
 public/                   静态文件和 SPA 路由回退配置
   _worker.js              Pages 同源 API 网关，转发到 BACKEND_ORIGIN
@@ -200,7 +210,7 @@ android-app/
   vite.config.js          uni-app 编译配置
 ```
 
-两个工程各有 `package.json` 和锁文件。依赖与构建输出分别放在各自目录的 `node_modules/` 和 `dist/` 中。
+网页与 Android 工程各有 `package.json` 和锁文件。FastAPI 依赖由根目录的 `pyproject.toml` 和 `uv.lock` 管理，安装到 `.venv/`。
 
 ## 数据与计时
 
@@ -268,14 +278,13 @@ TaskEditor 提交表单
 | `npm run api:contract` | 重新生成 `server/openapi.json` 机器可读契约；改动接口后必须执行并提交结果，`tests/contract.test.js` 会检查实现与契约漂移 |
 | `npm run db:maintain` | 按保留期清理事件、过期操作结果、邮件令牌、过期演示实例等；支持 `-- --dry-run` 与 `-- --db <路径>` |
 
-`db:maintain` 可配合 cron 定时执行，详见 [DEPLOYMENT.md](DEPLOYMENT.md)。备份/恢复使用上文的 `npm run db:backup` / `db:restore`。
+`db:maintain` 可配合 cron 定时执行。备份/恢复使用上文的 `npm run db:backup` / `db:restore`。
 
 浏览器测试首次使用前执行 `npx playwright install chromium`。在一个终端启动 `npm run dev`，再在另一个终端运行 `npm run test:e2e`。默认测试地址是 `http://127.0.0.1:5173`，可通过 `BASE_URL` 环境变量修改。
 
-当前 Pages 部署通过 `_worker.js` 将同源 API 请求转发到本机 Express。`npm run preview` 用于预览静态构建，完整本地开发可运行 `npm run dev`。其他部署方式见 [DEPLOYMENT.md](DEPLOYMENT.md)。
+Pages 在本机托管模式下通过 `_worker.js` 将同源 API 请求转发到本机 FastAPI。`npm run preview` 用于预览静态构建，完整本地开发可运行 `npm run dev`。
 
 ## 相关文档
 
 - API 参数和 `application/problem+json` 响应见 [OpenAPI 契约](server/openapi.json)。
-- HTTPS 反向代理、环境变量、SQLite 备份恢复、定时维护与 Docker 见 [部署与运维手册](DEPLOYMENT.md)。
 - uni-app 官方文档包括 [Vue 3 CLI 工程](https://uniapp.dcloud.net.cn/quickstart-cli.html)、[web-view 组件](https://uniapp.dcloud.net.cn/component/web-view.html) 和 [App 真机运行](https://uniapp.dcloud.net.cn/tutorial/run/run-app.html)。

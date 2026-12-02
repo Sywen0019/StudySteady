@@ -1,13 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
 // 删除冲突：本机离线删除、另一台设备修改或删除同一对象时的候选、结算与代次边界。
 async function environment() {
-  const instance = createApp({ dbPath: ":memory:", mailer: { async sendMail() {} } });
-  const server = await listenForHttp(instance.app);
-  const base = "http://127.0.0.1:" + server.address().port + "/api/v1";
+  const instance = await startBackend();
+  const base = instance.origin + "/api/v1";
   let key = 0;
   async function request(path, { method = "GET", body, headers = {}, cookie } = {}) {
     const response = await fetch(base + path, {
@@ -18,7 +16,7 @@ async function environment() {
     const text = await response.text();
     return { status: response.status, data: text ? JSON.parse(text) : null, cookie: response.headers.get("set-cookie")?.split(";")[0], etag: response.headers.get("etag") };
   }
-  async function dispose() { await new Promise((resolve) => server.close(resolve)); instance.close(); }
+  async function dispose() { await instance.close(); }
   return { request, dispose, db: instance.db, nextKey: () => "op-" + (++key) };
 }
 

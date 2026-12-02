@@ -1,12 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
 test("account data stays isolated and retrying a task creation is idempotent", async () => {
-  const backend = createApp({ dbPath: ":memory:" });
-  const server = await listenForHttp(backend.app);
-  const root = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const backend = await startBackend();
+  const root = `${backend.origin}/api/v1`;
   async function request(path, { method = "GET", cookie, headers = {}, body } = {}) {
     const response = await fetch(root + path, { method, headers: { ...(cookie ? { Cookie: cookie } : {}), ...(body ? { "Content-Type": "application/json" } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
     return { response, body: response.status === 204 ? null : await response.json() };
@@ -34,7 +32,6 @@ test("account data stays isolated and retrying a task creation is idempotent", a
     const own = await request("/tasks", { cookie: cookieB, headers: { "X-Account-Id": idB } });
     assert.deepEqual(own.body.data, []);
   } finally {
-    await new Promise((resolve) => server.close(resolve));
-    backend.close();
+    await backend.close();
   }
 });

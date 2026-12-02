@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
-import express from "express";
-import { resolve } from "node:path";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
 // WP2 浏览器级端到端验证：重连结算、待确认连接（pending）、退出待处理重试。
 // 断言直接读 IndexedDB 与 /api/v1，不只相信界面文案。
@@ -11,11 +8,8 @@ import { listenForHttp } from "./listen.mjs";
 // 因此待确认场景需要两台设备同时离线，60 秒窗口过后才会变成 pending。
 // 单步等待（含 65 秒窗口）统一给 90000ms，避免并行机器上偶发超时。
 
-const backend = createApp({ dbPath: ":memory:", mailer: { async sendMail() {} } });
-backend.app.use(express.static(resolve("dist")));
-backend.app.use((req, res) => res.sendFile(resolve("dist/index.html")));
-const server = await listenForHttp(backend.app);
-const origin = "http://127.0.0.1:" + server.address().port;
+const backend = await startBackend();
+const origin = backend.origin;
 const browser = await chromium.launch({ headless: true });
 const PASSWORD = "secure-password-123";
 const LONG = 90000;
@@ -366,6 +360,5 @@ try {
   console.log("REPORT " + JSON.stringify(report.scenarios));
 } finally {
   await browser.close();
-  await new Promise((done) => server.close(done));
-  backend.close();
+  await backend.close();
 }

@@ -5,6 +5,12 @@ const router = createRouter({
   // 动态导入按路由拆分页面代码，进入对应页面时才加载该视图。
   routes: [
     {
+      path: "/briefs",
+      name: "briefs",
+      component: () => import("../views/BriefsView.vue"),
+      meta: { title: "学习简报", english: "Learning Brief" },
+    },
+    {
       path: "/",
       name: "dashboard",
       component: () => import("../views/DashboardView.vue"),

@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
-import express from "express";
-import { resolve } from "node:path";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
-const backend = createApp({ dbPath: ":memory:", mailer: { async sendMail() {} } });
-backend.app.use(express.static(resolve("dist")));
-backend.app.use((req, res) => res.sendFile(resolve("dist/index.html")));
-const server = await listenForHttp(backend.app);
-const origin = `http://127.0.0.1:${server.address().port}`;
+const backend = await startBackend();
+const origin = backend.origin;
 const browser = await chromium.launch({ headless: true });
 const first = await browser.newContext(), second = await browser.newContext();
 
@@ -55,5 +49,5 @@ try {
   console.log("PASS 离线计时冲突候选字段及选择后解决");
 } finally {
   await first.close(); await second.close(); await browser.close();
-  await new Promise((done) => server.close(done)); backend.close();
+  await backend.close();
 }

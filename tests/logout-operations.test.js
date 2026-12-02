@@ -1,14 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
 // WP2 退出待处理：仅设备 Cookie 认证、校验 grant 归属、幂等重试且不结束新轮次（FR-LOGOUT-14）。
 
 async function environment() {
-  const instance = createApp({ dbPath: ":memory:" });
-  const server = await listenForHttp(instance.app);
-  const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const instance = await startBackend();
+  const base = `${instance.origin}/api/v1`;
   async function request(path, { method = "GET", body, headers = {}, cookie } = {}) {
     const response = await fetch(`${base}${path}`, {
       method,
@@ -18,7 +16,7 @@ async function environment() {
     const text = await response.text();
     return { status: response.status, data: text ? JSON.parse(text) : null, cookie: response.headers.get("set-cookie")?.split(";")[0], etag: response.headers.get("etag") };
   }
-  async function dispose() { await new Promise((resolve) => server.close(resolve)); instance.close(); }
+  async function dispose() { await instance.close(); }
   return { request, dispose, db: instance.db };
 }
 

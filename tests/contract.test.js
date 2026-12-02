@@ -1,64 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createApp } from "../server/app.js";
+import { startBackend } from "./backend-fixture.mjs";
 import { buildSpecification } from "../scripts/generate-openapi.mjs";
-import { listenForHttp } from "./listen.mjs";
-
-// NFR-07：契约与实现核对。本文件从 createApp 的 Express 路由栈展平出 method+path，
-// 与 server/openapi.json 双向比对；任何一侧多出或缺少接口都会失败并列出接口名。
-// 若刚合并了新路由，先在 scripts/generate-openapi.mjs 的路由表补条目，再运行 npm run api:contract。
 
 const SPEC_URL = new URL("../server/openapi.json", import.meta.url);
-
-// ---------------------------------------------------------------- 路由栈展平
-
-function joinPath(prefix, path) {
-  const joined = `${prefix || ""}/${path || ""}`.replace(/\/{2,}/g, "/");
-  return joined.length > 1 ? joined.replace(/\/+$/, "") : joined;
-}
-
-function expressionPathToContractPath(path) {
-  return path.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
-}
-
-// Express 5 不再把挂载路径保存在 layer.path 上，需要在层匹配器上探测挂载前缀；
-// Express 4 的 layer.path 仍然优先使用。
-function mountedPrefix(layer, apiPrefix) {
-  if (typeof layer.path === "string" && layer.path !== "") return layer.path;
-  for (const matcher of Array.isArray(layer.matchers) ? layer.matchers : []) {
-    let matched;
-    try {
-      matched = matcher(apiPrefix);
-    } catch {
-      matched = null;
-    }
-    if (matched && typeof matched === "object" && typeof matched.path === "string") return matched.path;
-  }
-  return "";
-}
-
-/** 递归展平 app.router / app._router（含嵌套 Router），产出 { method, path }。 */
-export function flattenRoutes(app, apiPrefix) {
-  const root = app.router || app._router;
-  assert.ok(root && Array.isArray(root.stack), "无法读取 Express 路由栈（app.router / app._router）");
-  const routes = [];
-  const walk = (router, prefix) => {
-    for (const layer of router.stack) {
-      if (layer.route) {
-        for (const [method, enabled] of Object.entries(layer.route.methods || {})) {
-          if (!enabled) continue;
-          routes.push({ method: method.toUpperCase(), path: joinPath(prefix, expressionPathToContractPath(layer.route.path)) });
-        }
-        continue;
-      }
-      const handle = layer.handle;
-      if (handle && Array.isArray(handle.stack)) walk(handle, joinPath(prefix, mountedPrefix(layer, apiPrefix)));
-    }
-  };
-  walk(root, "");
-  return routes;
-}
 
 // ---------------------------------------------------------------- 小型 schema 校验器
 // 只支持契约中用到的 OpenAPI 子集：$ref、type、nullable、enum、properties、required、
@@ -105,14 +51,6 @@ async function readContract() {
   return JSON.parse(await readFile(SPEC_URL, "utf8"));
 }
 
-function declaredOperations(spec) {
-  const operations = new Map();
-  for (const [path, item] of Object.entries(spec.paths || {})) {
-    for (const [method, operation] of Object.entries(item)) operations.set(`${method.toUpperCase()} ${path}`, operation);
-  }
-  return operations;
-}
-
 function collectRefs(node, found = []) {
   if (!node || typeof node !== "object") return found;
   if (typeof node.$ref === "string") found.push(node.$ref);
@@ -121,9 +59,8 @@ function collectRefs(node, found = []) {
 }
 
 async function environment() {
-  const instance = createApp({ dbPath: ":memory:" });
-  const server = await listenForHttp(instance.app);
-  const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const instance = await startBackend();
+  const base = `${instance.origin}/api/v1`;
   async function request(path, { method = "GET", body, headers = {}, cookie } = {}) {
     const response = await fetch(`${base}${path}`, {
       method,
@@ -142,58 +79,23 @@ async function environment() {
   return {
     request,
     instance,
-    async close() {
-      await new Promise((resolve) => server.close(resolve));
-      instance.close();
-    },
+    close: instance.close,
   };
 }
 
 // ---------------------------------------------------------------- 用例
 
-test("Express 路由栈与 OpenAPI 契约双向一致", async () => {
-  const spec = await readContract();
-  const apiPrefix = (spec.servers?.[0]?.url || "").replace(/\/$/, "");
-  assert.ok(apiPrefix.startsWith("/"), "契约缺少 servers[0].url");
-
-  const instance = createApp({ dbPath: ":memory:" });
-  let routes;
+test("FastAPI 注册路由与 OpenAPI 契约双向一致，Swagger UI 可访问", async () => {
+  // FastAPI 启动时以实际注册路由生成路径，双向核验通过才提供正式契约。
+  const backend = await startBackend();
   try {
-    routes = flattenRoutes(instance.app, apiPrefix);
-  } finally {
-    instance.close();
-  }
-
-  const withPrefix = routes.filter((route) => route.path === apiPrefix || route.path.startsWith(`${apiPrefix}/`));
-  assert.equal(
-    withPrefix.length,
-    routes.length,
-    `无法从 Express 路由栈推导挂载前缀 ${apiPrefix}：${routes.length - withPrefix.length} 条路由不带该前缀`,
-  );
-
-  const implemented = new Map();
-  for (const route of routes) {
-    const path = route.path.slice(apiPrefix.length) || "/";
-    const key = `${route.method} ${path}`;
-    assert.ok(!implemented.has(key), `同一路由被注册了多次：${key}`);
-    implemented.set(key, route);
-  }
-
-  const declared = declaredOperations(spec);
-  const missing = [...declared.keys()].filter((key) => !implemented.has(key)).sort();
-  const extra = [...implemented.keys()].filter((key) => !declared.has(key)).sort();
-  assert.deepEqual(missing, [], `契约声明但实现缺失：${missing.join("、")}`);
-  assert.deepEqual(
-    extra,
-    [],
-    `实现存在但契约缺失：${extra.join("、")}。先在 scripts/generate-openapi.mjs 的路由表补条目，再运行 npm run api:contract`,
-  );
-
-  // 路径参数写法必须与实现一致（:id ↔ {id}）。
-  for (const [key] of implemented) {
-    const path = key.split(" ")[1];
-    assert.doesNotMatch(path, /:/, `契约路径仍含 Express 参数写法：${key}`);
-  }
+    const spec = await readContract();
+    assert.equal(Object.values(spec.paths).flatMap(Object.keys).length, 61);
+    assert.deepEqual(await (await fetch(`${backend.origin}/openapi.json`)).json(), spec);
+    const docs = await fetch(`${backend.origin}/docs`);
+    assert.equal(docs.status, 200);
+    assert.match(await docs.text(), /Swagger UI/);
+  } finally { await backend.close(); }
 });
 
 test("server/openapi.json 与生成器输出一致", async () => {

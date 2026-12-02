@@ -30,6 +30,86 @@ const isTimestamp = (value) =>
 const text = (value, fallback = "") =>
   typeof value === "string" ? value.trim() : fallback;
 
+
+function validateBriefSource(source) {
+  if (!source || typeof source.document_id !== "string" || !source.document_id || typeof source.version !== "string" || !source.version || typeof source.url !== "string" || !/^https?:\/\//i.test(source.url)) throw new Error("资料来源格式不正确。");
+  return { document_id: source.document_id, version: source.version, url: source.url };
+}
+
+function emptyBrief() {
+  return { preferences: { topics: [], sources: [], excludeWords: [], projectTopics: {} }, days: {}, reasons: {}, feedback: {}, documents: [] };
+}
+function validateBriefState(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("简报数据格式不正确。");
+  const prefs = value.preferences || {};
+  const stringList = (v) => Array.isArray(v) && v.every((x) => typeof x === "string") ? v : [];
+  if (value.documents && !Array.isArray(value.documents)) throw new Error("简报资料格式不正确。");
+  const safeUrl = (url) => {
+    if (url == null || url === "") return true;
+    if (typeof url !== "string") return false;
+    try { return ["http:", "https:"].includes(new URL(url).protocol); } catch { return false; }
+  };
+  for (const doc of value.documents || []) {
+    if (!doc || typeof doc !== "object" || !safeUrl(doc.url)) throw new Error("简报资料链接格式不正确。");
+    const claims = doc.summary?.claims;
+    if (claims !== undefined && !Array.isArray(claims)) throw new Error("简报引用格式不正确。");
+    for (const claim of claims || []) {
+      if (!claim || (claim.citations !== undefined && !Array.isArray(claim.citations))) throw new Error("简报引用格式不正确。");
+      for (const citation of claim.citations || []) {
+        if (!citation || typeof citation !== "object" || !safeUrl(citation.url)) throw new Error("简报引用链接格式不正确。");
+      }
+    }
+  }
+  return {
+    preferences: { topics: stringList(prefs.topics), sources: stringList(prefs.sources), excludeWords: stringList(prefs.excludeWords), projectTopics: prefs.projectTopics && typeof prefs.projectTopics === "object" && !Array.isArray(prefs.projectTopics) ? prefs.projectTopics : {} },
+    days: value.days && typeof value.days === "object" && !Array.isArray(value.days) ? value.days : {},
+    reasons: value.reasons && typeof value.reasons === "object" && !Array.isArray(value.reasons) ? value.reasons : {},
+    feedback: value.feedback && typeof value.feedback === "object" && !Array.isArray(value.feedback) ? value.feedback : {},
+    documents: value.documents || [],
+  };
+}
+
+// 导入只追加简报数据；已有条目优先，避免导入历史备份覆盖新的阅读反馈。
+export function mergeBriefData(current, incoming, projectMapping = {}) {
+  if (!incoming) return current;
+  const a = validateBriefState(current || emptyBrief());
+  const b = validateBriefState(incoming);
+  const union = (left, right) => [...new Set([...left, ...right])];
+  const projectTopics = { ...a.preferences.projectTopics };
+  for (const [id, topics] of Object.entries(b.preferences.projectTopics)) {
+    const mapped = projectMapping[id];
+    if (mapped && Array.isArray(topics)) projectTopics[mapped] = union(projectTopics[mapped] || [], topics);
+  }
+  const days = { ...a.days };
+  for (const [day, ids] of Object.entries(b.days)) {
+    if (Array.isArray(ids)) days[day] = union(Array.isArray(days[day]) ? days[day] : [], ids).slice(0, 3);
+  }
+  const reasons = { ...a.reasons };
+  for (const [day, entries] of Object.entries(b.reasons)) {
+    if (!entries || typeof entries !== "object" || Array.isArray(entries)) continue;
+    const imported = {};
+    for (const [id, reason] of Object.entries(entries)) {
+      if (!reason || typeof reason !== "object") continue;
+      imported[id] = { ...reason, projects: (Array.isArray(reason.projects) ? reason.projects : []).filter((project) => projectMapping[project.id]).map((project) => ({ ...project, id: projectMapping[project.id] })) };
+    }
+    reasons[day] = { ...imported, ...(reasons[day] || {}) };
+  }
+  const docs = new Map(b.documents.map((doc) => [doc.id, doc]));
+  a.documents.forEach((doc) => docs.set(doc.id, doc));
+  return {
+    preferences: {
+      topics: union(a.preferences.topics, b.preferences.topics),
+      sources: union(a.preferences.sources, b.preferences.sources),
+      excludeWords: union(a.preferences.excludeWords, b.preferences.excludeWords),
+      projectTopics,
+    },
+    days,
+    reasons,
+    feedback: { ...b.feedback, ...a.feedback },
+    documents: [...docs.values()],
+  };
+}
+
 /** 导入前校验字段和关联关系，并只保留已知字段；校验失败时不改动现有数据。 */
 export function validateData(input) {
   if (
@@ -98,6 +178,7 @@ export function validateData(input) {
       estimatedMinutes: task.estimatedMinutes,
       createdAt: task.createdAt,
       completedAt: task.status === "done" ? task.completedAt : null,
+      ...(task.source ? { source: validateBriefSource(task.source) } : {}),
     };
   });
   const taskIds = new Set(tasks.map((task) => task.id));
@@ -139,6 +220,7 @@ export function validateData(input) {
       dailyGoal: settings.dailyGoal,
       focusMinutes: settings.focusMinutes,
       theme: settings.theme,
+      ...(settings.brief ? { brief: validateBriefState(settings.brief) } : {}),
     },
   };
 }
@@ -176,6 +258,7 @@ const ui = reactive({
   timerRevision: 0,
   accounts: [],
   activeAccount: null,
+  accountPrompt: "",
   syncStatus: "仅本机",
   pendingCount: 0,
   stalePendingCount: 0,
@@ -187,6 +270,9 @@ const ui = reactive({
   pendingLogouts: [],
   syncError: "",
   storageReady: !globalThis.indexedDB,
+  briefStatus: "idle",
+  briefError: "",
+  briefPreparing: false,
 });
 
 let toastTimer;
@@ -251,6 +337,14 @@ function openProject(project = null) {
   ui.editingProject = project ? { ...project } : null;
   ui.projectModal = true;
 }
+export function briefTaskId(documentId) {
+  if (typeof documentId !== "string" || !/^[A-Za-z0-9_-]{1,180}$/.test(documentId)) throw new Error("资料编号格式不正确。");
+  return `brief-${documentId}`;
+}
+export function isBriefCreateConflict(op, error) {
+  if (op.kind !== "tasks" || op.action !== "create" || error.code !== "ID_EXISTS" || !op.after?.source?.document_id) return false;
+  try { return op.id === briefTaskId(op.after.source.document_id); } catch { return false; }
+}
 function saveTask(payload) {
   if (!text(payload.title)) throw new Error("请填写任务名称。");
   if (
@@ -269,10 +363,11 @@ function saveTask(payload) {
     estimatedMinutes > 1440
   )
     throw new Error("预计时长应在 0 到 1440 分钟之间。");
-  const existing = state.tasks.find((task) => task.id === payload.id);
+  const source = payload.source ? validateBriefSource(payload.source) : null;
+  const existing = state.tasks.find((task) => task.id === payload.id || (source && task.source?.document_id === source.document_id));
   const now = new Date().toISOString();
   const task = {
-    id: existing?.id || uid(),
+    id: existing?.id || (source ? briefTaskId(source.document_id) : uid()),
     title: text(payload.title),
     description: text(payload.description),
     projectId: payload.projectId || "",
@@ -281,6 +376,7 @@ function saveTask(payload) {
     status: payload.status,
     estimatedMinutes,
     createdAt: existing?.createdAt || now,
+    ...((source || existing?.source) ? { source: source || existing.source } : {}),
     completedAt:
       payload.status === "done" ? existing?.completedAt || now : null,
   };
@@ -626,6 +722,104 @@ for (const key of ["saveTask", "setTaskStatus", "toggleTask", "deleteTask", "sav
   store[key] = (...args) => transactionalMutation(original, args, ["importData", "resetDemo", "clearData"].includes(key));
 }
 store.updateSettings = (values) => transactionalMutation(() => { Object.assign(state.settings, values); notify("偏好已保存，让学习更适合你"); }, []);
+
+const briefValue = () => state.settings.brief || emptyBrief();
+Object.defineProperties(store, {
+  briefPreferences: { get: () => briefValue().preferences },
+  briefDocuments: { get: () => briefValue().documents },
+  briefFeedback: { get: () => briefValue().feedback },
+  briefReasons: { get: () => briefValue().reasons?.[dateKey()] || {} },
+  briefToday: { get: () => (briefValue().days[dateKey()] || []).map((id) => briefValue().documents.find((doc) => doc.id === id)).filter(Boolean) },
+  briefStatus: { get: () => ui.briefStatus },
+  briefError: { get: () => ui.briefError },
+});
+store.updateBriefPreferences = (patch) => transactionalMutation(() => {
+  const brief = validateBriefState(briefValue());
+  brief.preferences = validateBriefState({ preferences: { ...brief.preferences, ...patch } }).preferences;
+  state.settings.brief = brief;
+}, []);
+store.setBriefFeedback = (id, patch) => transactionalMutation(() => {
+  const brief = validateBriefState(briefValue());
+  brief.feedback = { ...brief.feedback, [id]: { ...brief.feedback[id], ...Object.fromEntries(Object.entries(patch).filter(([key, value]) => ["read", "favorite", "ignored"].includes(key) && typeof value === "boolean")) } };
+  state.settings.brief = brief;
+}, []);
+let briefRequestSequence = 0;
+let briefRefreshAfterSync = null;
+store.refreshBriefs = async () => {
+  const sequence = ++briefRequestSequence;
+  const space = currentSpace;
+  ui.briefStatus = "loading";
+  ui.briefError = "";
+  // 新登录空间必须先取得服务端 epoch 与 settings 版本，才能安全排队写入。
+  if (globalThis.indexedDB && space !== "guest" && !currentRecord?.dataEpoch) {
+    briefRefreshAfterSync = space;
+    ui.briefStatus = "idle";
+    void syncNow();
+    return;
+  }
+  try {
+    const response = await fetch("/api/v1/briefs/catalog");
+    if (!response.ok) throw new Error(`资料目录读取失败（${response.status}）`);
+    const catalog = await response.json();
+    if (!Array.isArray(catalog.documents)) throw new Error("资料目录格式不正确");
+    if (space !== currentSpace || sequence !== briefRequestSequence) return;
+    ui.briefPreparing = catalog.preparing === true;
+    await transactionalMutation(() => {
+      if (space !== currentSpace || sequence !== briefRequestSequence) return;
+      const brief = validateBriefState(briefValue());
+      const documents = new Map(brief.documents.map((doc) => [doc.id, doc]));
+      catalog.documents.forEach((doc) => documents.set(doc.id, doc));
+      brief.documents = [...documents.values()];
+      const date = dateKey();
+      const chosen = [...(brief.days[date] || [])];
+      const seen = new Set(Object.values(brief.days).flat());
+      const prefs = brief.preferences;
+      const matches = catalog.documents.map((doc) => {
+        const haystack = `${doc.title || ""} ${(doc.topics || []).join(" ")}`.toLowerCase();
+        const topics = prefs.topics.filter((t) => t && haystack.includes(t.toLowerCase()));
+        const projects = Object.entries(prefs.projectTopics).filter(([id, values]) => projectById(id) && Array.isArray(values) && values.some((t) => t && haystack.includes(t.toLowerCase()))).map(([id]) => ({ id, name: projectById(id).name }));
+        return { doc, topics, projects, score: (projects.length ? 2 : 0) + (topics.length ? 1 : 0) };
+      }).filter(({ doc, score }) => !seen.has(doc.id) && !brief.feedback[doc.id]?.ignored && (!prefs.sources.length || prefs.sources.includes(doc.source_id)) && !prefs.excludeWords.some((word) => word && `${doc.title || ""} ${(doc.topics || []).join(" ")}`.toLowerCase().includes(word.toLowerCase())) && score > 0)
+        .sort((a, b) => b.score - a.score || (b.doc.published_at || "").localeCompare(a.doc.published_at || "") || a.doc.id.localeCompare(b.doc.id));
+      const reasons = { ...(brief.reasons[date] || {}) };
+      for (const match of matches) {
+        if (chosen.length >= 3) break;
+        if (seen.has(match.doc.id)) continue;
+        chosen.push(match.doc.id);
+        seen.add(match.doc.id);
+        reasons[match.doc.id] = { topics: match.topics, projects: match.projects };
+      }
+      brief.days = { ...brief.days, [date]: chosen };
+      if (Object.keys(reasons).length) brief.reasons = { ...brief.reasons, [date]: reasons };
+      const safeBrief = validateBriefState(brief);
+      if (JSON.stringify(state.settings.brief) !== JSON.stringify(safeBrief)) state.settings.brief = safeBrief;
+    }, []);
+    if (space === currentSpace && sequence === briefRequestSequence) ui.briefStatus = "ready";
+  } catch (error) {
+    if (space !== currentSpace || sequence !== briefRequestSequence) return;
+    ui.briefStatus = "error";
+    ui.briefError = error.message || "资料读取失败";
+  }
+};
+store.loadBriefs = store.refreshBriefs;
+store.openBriefTaskDraft = (id) => {
+  const doc = briefValue().documents.find((item) => item.id === id);
+  if (!doc) throw new Error("资料不存在");
+  const existing = state.tasks.find((task) => task.source?.document_id === id);
+  if (existing) { openTask(existing); return; }
+  const project = Object.entries(briefValue().preferences.projectTopics).find(([, topics]) => Array.isArray(topics) && topics.some((topic) => topic && `${doc.title} ${(doc.topics || []).join(" ")}`.toLowerCase().includes(topic.toLowerCase())));
+  openTask(null, { title: doc.title, description: doc.url, projectId: project && projectById(project[0]) ? project[0] : "", estimatedMinutes: Math.max(5, doc.reading_minutes || 5), source: { document_id: doc.id, version: doc.version, url: doc.url } });
+};
+store.askBrief = async (documentId, question, allowWeb = false, searchQuery = "") => {
+  const account = ui.activeAccount;
+  if (account?.kind !== "personal") throw new Error("请登录正式账号使用问答");
+  const { body } = await callApi("/briefs/ask", account.id, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ document_id: documentId, question, allow_web: allowWeb, search_query: searchQuery }),
+  });
+  return body;
+};
+
 store.initializeStorage = initializeStorage;
 store.switchAccount = switchAccount;
 store.refreshAccounts = refreshAccounts;
@@ -877,7 +1071,7 @@ function timerFromServer(timer) {
   if (!timer || !["running", "paused"].includes(timer.status)) return null;
   return { duration: timer.durationSeconds, remaining: timer.remainingSeconds, running: timer.status === "running", deadline: timer.deadlineAt ? Date.parse(timer.deadlineAt) : null, taskId: timer.taskId || "", sessionId: timer.id, configuredMinutes: timer.durationSeconds / 60, revision: timer.revision, timeZone: timer.timeZone };
 }
-async function callApi(path, accountId, options = {}) {
+export async function callApi(path, accountId, options = {}) {
   const response = await fetch(`/api/v1${path}`, { credentials: "same-origin", ...options, headers: { "X-Account-Id": accountId, ...options.headers } });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
@@ -1293,7 +1487,9 @@ export async function syncNow() {
           record = settled.record;
           if (settled.done) continue;
         }
-        if ((error.status === 412 || error.status === 404) && pending.action === "update" && ["projects", "tasks", "settings", "timers"].includes(pending.kind)) {
+        // 并发转换同一资料（或此前删除后的重建）会遇到固定 ID 已存在。
+        // 与普通版本冲突一样保留两份候选，由用户明确选择；包括服务器已删除的候选。
+        if (((error.status === 412 || error.status === 404) && pending.action === "update" && ["projects", "tasks", "settings", "timers"].includes(pending.kind)) || isBriefCreateConflict(pending, error)) {
           const conflictOperationId = pending.conflictOperationId || uid();
           const action = pending.payload?.action;
           const candidate = pending.kind === "timers" ? {
@@ -1310,6 +1506,7 @@ export async function syncNow() {
           record = await changeSpace(id, (existing) => ({ ...existing, queue: existing.queue.map((item, index) => index ? item : { ...item, conflictId: submitted.body.data.id }) }));
           setCurrentRecord(id, record);
           error.status = 409;
+          if (isBriefCreateConflict(pending, error)) error.message = "同一资料的任务存在不同版本，请在账号与学习空间中选择保留哪一边";
         }
         throw error;
       }
@@ -1341,6 +1538,10 @@ export async function syncNow() {
     }
   } finally {
     syncing = false;
+    if (briefRefreshAfterSync === id && currentSpace === id && currentRecord?.dataEpoch) {
+      briefRefreshAfterSync = null;
+      void store.refreshBriefs();
+    }
     if (currentSpace !== id && currentSpace !== "guest") void syncNow();
   }
 }

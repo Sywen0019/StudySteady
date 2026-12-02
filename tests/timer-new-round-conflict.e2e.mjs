@@ -1,16 +1,10 @@
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
-import express from "express";
-import { resolve } from "node:path";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
 // 隔离的数据库与浏览器配置：两台设备离线各开一轮，联网后由用户选择保留哪一轮。
-const backend = createApp({ dbPath: ":memory:", mailer: { async sendMail() {} } });
-backend.app.use(express.static(resolve("dist")));
-backend.app.use((req, res) => res.sendFile(resolve("dist/index.html")));
-const server = await listenForHttp(backend.app);
-const origin = `http://127.0.0.1:${server.address().port}`;
+const backend = await startBackend();
+const origin = backend.origin;
 const browser = await chromium.launch({ headless: true });
 const first = await browser.newContext();
 const second = await browser.newContext();
@@ -123,5 +117,5 @@ try {
   console.log("PASS 两台离线各开一轮，联网后出现候选、选择胜者，两端同一轮且只有一条实际时长记录");
 } finally {
   await first.close(); await second.close(); await browser.close();
-  await new Promise((done) => server.close(done)); backend.close();
+  await backend.close();
 }

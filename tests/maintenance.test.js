@@ -1,12 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import Database from "better-sqlite3";
-import { createApp } from "../server/app.js";
-import { runMaintenance } from "../server/maintenance.js";
+import { initializeDatabase, maintainDatabase, runPython, temporaryDatabase } from "./backend-fixture.mjs";
 
 const DAY = 86_400_000;
 // 固定基准时间，避免真实时钟让边界断言产生毫秒级漂移。
@@ -15,9 +13,13 @@ const iso = (time) => new Date(time).toISOString();
 const ago = (days) => iso(NOW.getTime() - days * DAY);
 
 function setup() {
-  const instance = createApp({ dbPath: ":memory:" });
-  return { db: instance.db, close: () => instance.close() };
+  const temporary = temporaryDatabase();
+  initializeDatabase(temporary.path);
+  const db = new Database(temporary.path);
+  return { db, close() { db.close(); temporary.dispose(); } };
 }
+
+const runMaintenance = (db, options) => maintainDatabase(db.name, options);
 
 function seedAccount(db, { id, kind = "personal" }) {
   db.prepare("INSERT INTO users(id,username,password,salt,timezone,kind,created_at) VALUES(?,?,?,?,?,?,?)")
@@ -276,21 +278,23 @@ test("计时轮次冲突表缺省时跳过，存在时按 30 天过期", () => {
 });
 
 test("未迁移的数据库直接报错，避免半途清理", () => {
-  const db = new Database(":memory:");
+  const temporary = temporaryDatabase();
+  const db = new Database(temporary.path);
   try {
     assert.throws(() => runMaintenance(db), /数据库结构不完整/);
-  } finally { db.close(); }
+  } finally { db.close(); temporary.dispose(); }
 });
 
 test("维护脚本输出 JSON 摘要，失败时退出码为 1", async () => {
   const directory = await mkdtemp(join(tmpdir(), "studysteady-maintain-"));
   const file = join(directory, "studysteady.sqlite");
-  const instance = createApp({ dbPath: file });
+  initializeDatabase(file);
+  const db = new Database(file);
   try {
-    instance.db.prepare("INSERT INTO mail_tokens(token_hash,user_id,purpose,email,expires_at) VALUES(?,?,?,?,?)")
+    db.prepare("INSERT INTO mail_tokens(token_hash,user_id,purpose,email,expires_at) VALUES(?,?,?,?,?)")
       .run("expired-token", "user-cli", "reset", "student@example.cn", iso(Date.now() - 60_000));
-  } finally { instance.close(); }
-  const run = (args) => spawnSync(process.execPath, [resolve("scripts/maintain.mjs"), ...args], { encoding: "utf8", env: { ...process.env, RETENTION_DAYS: "" } });
+  } finally { db.close(); }
+  const run = (args) => runPython(["-m", "server", "maintain", ...args], { env: { ...process.env, RETENTION_DAYS: "" } });
   try {
     const dry = run(["--dry-run", "--db", file]);
     assert.equal(dry.status, 0, dry.stderr);

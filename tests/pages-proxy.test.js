@@ -1,15 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../public/_worker.js";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
 const site = "https://studysteady.pages.dev";
 const env = { BACKEND_ORIGIN: "https://backend.trycloudflare.com" };
 
-test("Pages 网关通过真实 Express 完成登录授权、幂等写入和版本冲突", async (t) => {
-  const backend = createApp({ dbPath: ":memory:" });
-  const server = await listenForHttp(backend.app);
+test("Pages 网关通过真实 FastAPI 完成登录授权、幂等写入和版本冲突", async (t) => {
+  const backend = await startBackend();
   const nativeFetch = globalThis.fetch;
   t.mock.method(globalThis, "fetch", (input, options) => {
     const target = new URL(input);
@@ -18,9 +16,9 @@ test("Pages 网关通过真实 Express 完成登录授权、幂等写入和版�
     if (headers.has("Origin")) {
       assert.equal(headers.get("Origin"), target.origin);
       // Node fetch 按连接地址生成 Host，在本地连接中模拟相同的来源约束。
-      headers.set("Origin", `http://127.0.0.1:${server.address().port}`);
+      headers.set("Origin", backend.origin);
     }
-    return nativeFetch(`http://127.0.0.1:${server.address().port}${target.pathname}${target.search}`, { ...options, headers });
+    return nativeFetch(`${backend.origin}${target.pathname}${target.search}`, { ...options, headers });
   });
   async function call(path, { method = "GET", headers = {}, body } = {}) {
     const response = await worker.fetch(new Request(`${site}/api/v1${path}`, {
@@ -66,8 +64,7 @@ test("Pages 网关通过真实 Express 完成登录授权、幂等写入和版�
     assert.equal(stale.response.headers.get("content-type"), "application/problem+json; charset=utf-8");
     assert.equal(stale.response.headers.get("cache-control"), "no-store");
   } finally {
-    await new Promise((resolve) => server.close(resolve));
-    backend.close();
+    await backend.close();
   }
 });
 

@@ -1,15 +1,9 @@
 import { chromium, expect } from "@playwright/test";
-import express from "express";
-import { resolve } from "node:path";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
 // Each run uses an in-memory database, independent device profiles and a private port.
-const backend = createApp({ dbPath: ":memory:", mailer: { async sendMail() {} } });
-backend.app.use(express.static(resolve("dist")));
-backend.app.use((req, res) => res.sendFile(resolve("dist/index.html")));
-const server = await listenForHttp(backend.app);
-const origin = `http://127.0.0.1:${server.address().port}`;
+const backend = await startBackend();
+const origin = backend.origin;
 const browser = await chromium.launch({ headless: true });
 const first = await browser.newContext();
 const second = await browser.newContext();
@@ -122,6 +116,5 @@ try {
   await first.close();
   await second.close();
   await browser.close();
-  await new Promise((resolve) => server.close(resolve));
-  backend.close();
+  await backend.close();
 }

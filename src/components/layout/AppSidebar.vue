@@ -11,6 +11,7 @@ import {
   X,
   BookOpenCheck,
   Sprout,
+  Newspaper,
 } from "lucide-vue-next";
 import { useStudyStore } from "../../stores/study";
 const props = defineProps({ open: Boolean });
@@ -102,6 +103,7 @@ const remaining = computed(
 );
 const links = [
   { to: "/", label: "学习总览", english: "Overview", icon: LayoutDashboard },
+  { to: "/briefs", label: "学习简报", english: "Learning Brief", icon: Newspaper },
   { to: "/projects", label: "项目与任务", english: "Projects", icon: Layers3 },
   { to: "/calendar", label: "学习日历", english: "Calendar", icon: CalendarDays },
   { to: "/analytics", label: "学习统计", english: "Insights", icon: ChartNoAxesCombined },

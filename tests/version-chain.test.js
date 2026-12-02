@@ -1,11 +1,10 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 import { readSpace } from "../src/stores/localDatabase.js";
 
 // 这组用例在 Node 里跑真实的 src/stores/study.js：内存版 IndexedDB 负责本机队列，
-// 回环 Express 服务端负责版本与数据代次，fetch 包装器可以离线、丢弃或暂停某次响应。
+// 回环 FastAPI 服务端负责版本与数据代次，fetch 包装器可以离线、丢弃或暂停某次响应。
 // 覆盖 FR-SYNC-12～15 与 AC-23/24/25，不改变生产代码的对外行为。
 
 const clone = (value) => (value === undefined ? value : structuredClone(value));
@@ -89,9 +88,8 @@ globalThis.localStorage = {
   removeItem: (key) => legacyStore.delete(key),
 };
 
-const backend = createApp({ dbPath: ":memory:", mailer: { async sendMail() {} } });
-const server = await listenForHttp(backend.app);
-const origin = "http://127.0.0.1:" + server.address().port;
+const backend = await startBackend();
+const origin = backend.origin;
 
 // 测试直接和服务器对话（模拟其他设备），绕开客户端 fetch 包装器。
 async function request(path, { method = "GET", body, headers = {}, cookie } = {}) {
@@ -181,8 +179,7 @@ const ifMatch = (kind, id, epoch, revision) => "\"" + [kind, id, epoch, revision
 
 after(async () => {
   await store.switchAccount("guest").catch(() => {});
-  await new Promise((resolve) => server.close(resolve));
-  backend.close();
+  await backend.close();
 });
 
 test("AC-23：同一对象连续两次离线修改，第二项使用第一项返回的版本", async () => {

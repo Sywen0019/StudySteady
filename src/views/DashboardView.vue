@@ -22,10 +22,13 @@ import ProgressBar from "../components/ui/ProgressBar.vue";
 import EmptyState from "../components/ui/EmptyState.vue";
 import TaskRow from "../components/tasks/TaskRow.vue";
 import FocusTimer from "../components/dashboard/FocusTimer.vue";
+import DashboardAssistant from "../components/dashboard/DashboardAssistant.vue";
 import WeekStrip from "../components/dashboard/WeekStrip.vue";
 import { useStudyStore } from "../stores/study";
 import { dateKey, formatDate, startOfWeek } from "../utils/date";
-const { state, today, openTask, projectProgress } = useStudyStore();
+const store = useStudyStore();
+const { state, today, openTask, projectProgress } = store;
+const unreadBriefs = computed(() => store.briefToday.filter((doc) => !store.briefFeedback[doc.id]?.ignored && !store.briefFeedback[doc.id]?.read));
 const selectedDate = ref(today);
 const todayTasks = computed(() =>
   state.tasks.filter((t) => t.dueDate === today),
@@ -152,6 +155,17 @@ const goalPercent = computed(() =>
       </div>
       <span class="banner-index">ONE DAY AT A TIME</span>
     </section>
+    <section class="dashboard-brief" aria-label="今日学习简报">
+      <div>
+        <h2>今日学习简报</h2>
+        <p v-if="store.ui.briefStatus === 'loading'">正在读取今日资料…</p>
+        <p v-else-if="unreadBriefs.length">{{ unreadBriefs.length }} 条未读资料：{{ unreadBriefs.map((doc) => doc.title).join(' · ') }}</p>
+        <p v-else-if="store.ui.briefError">暂无法更新，可查看已保存的资料。</p>
+        <p v-else>今天暂无未读资料，设置感兴趣的主题以发现新内容。</p>
+      </div>
+      <RouterLink to="/briefs">查看学习简报 →</RouterLink>
+    </section>
+    <DashboardAssistant />
     <div class="stats-grid">
       <StatCard
         label="今日已完成"
@@ -345,3 +359,10 @@ const goalPercent = computed(() =>
     </div>
   </div>
 </template>
+<style scoped>
+.dashboard-brief { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 18px 22px; margin: 18px 0; border: 1px solid var(--glass-edge); border-radius: 16px; background: var(--surface); }
+.dashboard-brief h2 { font-size: 17px; margin: 0 0 5px; }
+.dashboard-brief p { font-size: 13px; overflow-wrap: anywhere; }
+.dashboard-brief a { flex-shrink: 0; color: var(--green); }
+@media (max-width: 600px) { .dashboard-brief { align-items: flex-start; flex-direction: column; } }
+</style>

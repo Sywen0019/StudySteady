@@ -1,14 +1,8 @@
 import { chromium } from "@playwright/test";
-import express from "express";
-import { resolve } from "node:path";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
-const backend = createApp({ dbPath: ":memory:", mailer: { async sendMail() {} } });
-backend.app.use(express.static(resolve("dist")));
-backend.app.use((req, res) => res.sendFile(resolve("dist/index.html")));
-const server = await listenForHttp(backend.app);
-const origin = `http://127.0.0.1:${server.address().port}`;
+const backend = await startBackend();
+const origin = backend.origin;
 const browser = await chromium.launch({ headless: true });
 const first = await browser.newContext(), second = await browser.newContext();
 
@@ -63,6 +57,5 @@ try {
   console.log("PASS 清空响应丢失后重开并安全重试，保留其他设备新增的数据");
 } finally {
   await first.close(); await second.close(); await browser.close();
-  await new Promise((resolve) => server.close(resolve));
-  backend.close();
+  await backend.close();
 }

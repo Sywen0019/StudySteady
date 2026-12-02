@@ -65,6 +65,15 @@ async function reachable(origin) {
   }
 }
 
+async function fastApiReady() {
+  try {
+    const response = await fetch(`${local}/openapi.json`, { signal: AbortSignal.timeout(5000) });
+    return response.ok && !!(await response.json()).paths?.["/auth/session"]?.get;
+  } catch {
+    return false;
+  }
+}
+
 async function waitUntil(check, message) {
   const deadline = Date.now() + 90000;
   while (Date.now() < deadline) {
@@ -105,11 +114,12 @@ async function main() {
   console.log("正在准备网页……");
   await npm(["run", "build"]);
 
-  if (await reachable(local)) {
-    console.log("使用已经运行的本机后端。");
+  if (await fastApiReady()) {
+    console.log("使用已经运行的本机 FastAPI 后端。");
   } else {
-    console.log("正在启动本机后端……");
-    const backend = launch(process.execPath, ["server/index.js"], {
+    if (await reachable(local)) throw new Error("3001 端口仍运行旧版后端，请先停止旧服务。");
+    console.log("正在启动本机 FastAPI 后端……");
+    const backend = launch("uv", ["run", "--locked", "python", "-X", "utf8", "-m", "server", "serve"], {
       env: { ...process.env, NODE_ENV: "development", MAIL_MODE: "local", HOST: "127.0.0.1", PORT: "3001" },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -121,7 +131,7 @@ async function main() {
       log.end();
       if (!stopping) { console.error(`本机后端已停止（${code}），详情见 .wrangler/local-host/backend.log。`); stop(1); }
     });
-    await waitUntil(() => reachable(local), "本机后端启动失败，详情见 .wrangler/local-host/backend.log。");
+    await waitUntil(fastApiReady, "本机后端启动失败，详情见 .wrangler/local-host/backend.log。");
   }
 
   console.log("正在连接 Cloudflare 隧道……");

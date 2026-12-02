@@ -10,7 +10,8 @@ import AccountModal from "./components/layout/AccountModal.vue";
 import { useStudyStore } from "./stores/study";
 import { useFocusTimer } from "./composables/useFocusTimer.js";
 import { useAppLifecycle } from "./composables/useAppLifecycle.js";
-const { state, ui, notify } = useStudyStore();
+const store = useStudyStore();
+const { state, ui, notify } = store;
 // 在根组件初始化共享计时器，即使当前不在总览页，也能恢复并完成上一次专注。
 useFocusTimer();
 // 只安装一次 window.__studysteadyLifecycle(kind)，供 Android 壳层转发 show/hide/quit。
@@ -28,6 +29,8 @@ function applyTheme() {
       : state.settings.theme;
 }
 watch(() => state.settings.theme, applyTheme, { immediate: true });
+// 目录只包含公共资料；空间切换后按新的本地偏好计算当天推荐。
+watch(() => ui.activeAccount?.id || "guest", () => { void store.loadBriefs(); }, { immediate: true });
 onMounted(() => {
   media.addEventListener("change", applyTheme);
   const fragment = new URLSearchParams(window.location.hash.slice(1));

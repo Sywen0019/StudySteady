@@ -1,20 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createApp } from "../server/app.js";
-import { listenForHttp } from "./listen.mjs";
+import { startBackend } from "./backend-fixture.mjs";
 
 async function environment() {
-  const mail = [];
-  const instance = createApp({ dbPath: ":memory:", mailer: { async sendMail(message) { mail.push(message); } } });
-  const server = await listenForHttp(instance.app);
-  const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const instance = await startBackend();
+  const base = `${instance.origin}/api/v1`;
   async function request(path, { method = "GET", body, headers = {}, cookie } = {}) {
     const response = await fetch(`${base}${path}`, { method, headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { Cookie: cookie } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
     const text = await response.text();
     return { status: response.status, data: text ? JSON.parse(text) : null, cookie: response.headers.get("set-cookie")?.split(";")[0], etag: response.headers.get("etag") };
   }
-  async function dispose() { await new Promise((resolve) => server.close(resolve)); instance.close(); }
-  return { request, dispose, mail, db: instance.db, runMaintenance: instance.runMaintenance };
+  async function dispose() { await instance.close(); }
+  return { request, dispose, messages: instance.messages, db: instance.db, runMaintenance: instance.runMaintenance };
 }
 
 test("resource lists paginate with signed account, entity and epoch scoped cursors", async () => {
@@ -200,10 +197,10 @@ test("email recovery requires prior binding and revokes the account grants", asy
     assert.equal(blocked.status, 403);
     const send = await e.request("/auth/email/bind-requests", { method: "POST", cookie: reg.cookie, headers, body: { email: "test@example.com", password: "initial-password" } });
     assert.equal(send.status, 202);
-    const token = e.mail.at(-1).text.match(/#bind=([\w-]+)/)[1];
+    const token = (await e.messages()).at(-1).text.match(/#bind=([\w-]+)/)[1];
     assert.equal((await e.request("/auth/email/confirm", { method: "POST", cookie: reg.cookie, headers, body: { token } })).status, 200);
     assert.equal((await e.request("/auth/password/reset-requests", { method: "POST", body: { username: "learner" } })).status, 202);
-    const resetToken = e.mail.at(-1).text.match(/#reset=([\w-]+)/)[1];
+    const resetToken = (await e.messages()).at(-1).text.match(/#reset=([\w-]+)/)[1];
     assert.equal((await e.request("/auth/password/reset", { method: "POST", body: { token: resetToken, password: "replacement-pass" } })).status, 200);
     assert.equal((await e.request("/auth/me", { cookie: reg.cookie, headers })).status, 403);
     assert.equal((await e.request("/auth/password/reset", { method: "POST", body: { token: resetToken, password: "replacement-pass" } })).status, 400);

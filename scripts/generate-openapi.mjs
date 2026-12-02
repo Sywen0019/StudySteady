@@ -1,9 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
-// 契约来源：server/app.js 中实际注册的 /api/v1 路由。新增、删除或改名路由后必须同步维护本表，
+// 契约来源：FastAPI 实际注册的 /api/v1 路由。新增、删除或改名路由后必须同步维护本表，
 // 并运行 npm run api:contract 重新生成 server/openapi.json；tests/contract.test.js 会对
-// Express 路由栈做双向核对，任何漂移都会失败（NFR-07）。
+// FastAPI 路由做双向核对，任何漂移都会失败（NFR-07）。
 
 const object = (properties = {}, required = []) => ({ type: "object", properties, ...(required.length ? { required } : {}) });
 const arrayOf = (items) => ({ type: "array", items });
@@ -20,6 +20,24 @@ const dataOnly = (schema) => object({ data: schema }, ["data"]);
 const resource = (schema, meta = ref("ResourceMeta")) => object({ data: schema, meta }, ["data", "meta"]);
 
 const schemas = {
+  BriefCitation: object({ document_id: string, version: string, paragraph_id: string, quote: string, url: string }, ["document_id", "version", "paragraph_id", "quote", "url"]),
+  BriefClaim: object({ text: string, citations: arrayOf(ref("BriefCitation")) }, ["text", "citations"]),
+  AssistantCitation: { allOf: [ref("BriefCitation"), object({ title: string }, ["title"])] },
+  AssistantSection: object({ kind: enumOf("general", "site", "source", "personal"), text: string, citations: arrayOf(ref("AssistantCitation")) }, ["kind", "text", "citations"]),
+  AssistantTurn: object({
+    id: string, question: string, createdAt: string, scope: nullable(string), status: enumOf("answered", "clarify", "insufficient_evidence"), message: string,
+    sections: arrayOf(ref("AssistantSection")), memory: nullable(object({ text: string, covers: arrayOf(string) }, ["text", "covers"])),
+  }, ["id", "question", "createdAt", "scope", "status", "message", "sections", "memory"]),
+  AssistantResult: object({
+    status: enumOf("answered", "clarify", "insufficient_evidence", "needs_tasks", "unconfigured", "failed"), message: string,
+    sections: arrayOf(ref("AssistantSection")), turn: nullableRef("AssistantTurn"), receipt: nullable(string),
+  }, ["status", "message", "sections", "turn", "receipt"]),
+  AssistantContext: object({
+    prior_memory: string, older_context: arrayOf(object({ question: string, answer: string }, ["question", "answer"])),
+    recent_context: arrayOf(object({ question: string, answer: string }, ["question", "answer"])),
+  }, ["prior_memory", "older_context", "recent_context"]),
+  BriefSummary: object({ status: enumOf("ready", "failed", "unconfigured"), text: string, claims: arrayOf(ref("BriefClaim")), model: nullable(string), generated_at: nullable(string), cached: boolean, error: string, usage: object() }, ["status", "text", "claims", "model", "generated_at"]),
+  BriefDocument: object({ id: string, version: string, title: string, url: string, source_id: string, source_name: string, published_at: nullable(string), fetched_at: string, topics: arrayOf(string), reading_minutes: integer, paragraphs: arrayOf(object({ id: string, text: string }, ["id", "text"])), summary: ref("BriefSummary") }, ["id", "version", "title", "url", "source_id", "source_name", "published_at", "fetched_at", "topics", "reading_minutes", "paragraphs", "summary"]),
   Envelope: object({ data: object(), meta: object() }, ["data"]),
   Problem: object({
     type: string,
@@ -65,6 +83,7 @@ const schemas = {
     createdAt: string,
     completedAt: nullable(string),
     clientModifiedAt: nullable(string),
+    source: nullable(object({ document_id: string, version: string, url: string }, ["document_id", "version", "url"])),
   }, ["id", "revision", "title", "status", "priority", "estimatedMinutes"]),
   Session: object({
     id: string,
@@ -80,6 +99,7 @@ const schemas = {
     dailyGoal: integer,
     focusMinutes: integer,
     theme: enumOf("light", "dark", "system"),
+    brief: object(),
   }, ["name", "dailyGoal", "focusMinutes", "theme"]),
   Timer: object({
     id: string,
@@ -302,6 +322,13 @@ const schemas = {
 const methods = ["get", "post", "patch", "put", "delete"];
 const specs = [];
 const route = (method, path, summary, options = {}) => specs.push({ method, path, summary, ...options });
+route("get", "/briefs/catalog", "读取公共学习资料目录", { public: true, response: object({ sources: arrayOf(object({ id: string, name: string, url: string }, ["id", "name", "url"])), documents: arrayOf(ref("BriefDocument")), preparing: boolean }, ["sources", "documents", "preparing"]) });
+route("post", "/briefs/ask", "正式账号依据公共资料提问", { body: object({ document_id: string, question: string, allow_web: boolean, search_query: { ...string, maxLength: 128 } }, ["document_id", "question"]), response: object({ status: enumOf("answered", "insufficient_evidence", "search_failed", "failed", "unconfigured"), claims: arrayOf(ref("BriefClaim")), gap: string, steps: arrayOf(string), search_results: arrayOf(object({ url: string, title: string }, ["url", "title"])) }, ["status", "claims", "gap", "steps", "search_results"]), errors: [400, 401, 403, 404, 410, 413, 422, 429] });
+route("post", "/assistant/ask", "在首页提交问题", { body: object({ question: string, turnId: string, historyGeneration: string, taskToken: nullable(string) }, ["question", "turnId", "historyGeneration"]), response: dataOnly(ref("AssistantResult")), errors: [400, 401, 403, 409, 410, 413, 422, 429] });
+route("post", "/assistant/task-preview", "预览将发送给模型的任务和对话上下文", { body: object({ question: string, historyGeneration: string, taskIds: arrayOf(string) }, ["question", "historyGeneration", "taskIds"]), response: dataOnly(object({ tasks: arrayOf(object({ title: string, status: string, dueDate: nullable(string), estimatedMinutes: { type: "number" } }, ["title", "status", "dueDate", "estimatedMinutes"])), context: ref("AssistantContext"), token: string }, ["tasks", "context", "token"])), errors: [400, 401, 403, 404, 409, 410, 413, 422] });
+route("get", "/assistant/history", "读取当前账号的首页问答记录", { response: resource(object({ generation: string, lastSequence: integer, turns: arrayOf(ref("AssistantTurn")) }, ["generation", "lastSequence", "turns"])), errors: [400, 401, 403, 410] });
+route("post", "/assistant/history", "保存已生成的一轮问答", { write: true, status: 204, body: object({ historyGeneration: string, turn: ref("AssistantTurn"), receipt: string }, ["historyGeneration", "turn", "receipt"]), errors: [400, 401, 403, 409, 410, 413, 422] });
+route("delete", "/assistant/history", "清空当前账号的问答记录", { write: true, status: 204, body: object({ historyGeneration: string }, ["historyGeneration"]), errors: [400, 401, 403, 409, 410, 413, 422] });
 const credentials = object({ username: string, password: string, timeZone: string }, ["username", "password"]);
 const accountResult = dataOnly(object({ account: ref("Account"), grantId: string }, ["account", "grantId"]));
 const accountList = dataOnly(arrayOf(ref("AccountGrant")));
@@ -368,6 +395,7 @@ const problemDescription = {
   409: "版本、数据代次、幂等键或状态冲突",
   410: "数据已过期，需要重新获取快照",
   412: "If-Match 与当前资源版本不一致",
+  413: "请求过大",
   422: "字段校验失败或缺少必要的导入决定",
   428: "缺少 If-Match 版本条件",
   429: "请求过于频繁",
@@ -428,7 +456,7 @@ export function buildSpecification() {
     info: {
       title: "StudySteady API",
       version: "1.0.0",
-      description: "StudySteady 全栈后端 v1 契约，与 server/app.js 的实际路由一一对应（NFR-07）。业务写入使用数据代次与幂等键；修改已有资源还需 ETag。错误统一为 application/problem+json。",
+      description: "StudySteady 全栈后端 v1 契约，与 FastAPI 的实际路由一一对应（NFR-07）。业务写入使用数据代次与幂等键；修改已有资源还需 ETag。错误统一为 application/problem+json。",
     },
     servers: [{ url: "/api/v1", description: "同源 API 前缀" }],
     paths,
